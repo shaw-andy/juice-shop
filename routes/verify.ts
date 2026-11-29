@@ -38,13 +38,15 @@ export const forgedFeedbackChallenge = () => (req: Request, res: Response, next:
 
 export const captchaBypassChallenge = () => (req: Request, res: Response, next: NextFunction) => {
   if (challengeUtils.notSolved(challenges.captchaBypassChallenge)) {
-    if (req.app.locals.captchaReqId >= 10) {
-      if ((new Date().getTime() - req.app.locals.captchaBypassReqTimes[req.app.locals.captchaReqId - 10]) <= 20000) {
-        challengeUtils.solve(challenges.captchaBypassChallenge)
-      }
+    const now = new Date().getTime()
+    const reqTimes: number[] = req.app.locals.captchaBypassReqTimes
+    reqTimes.push(now)
+    if (reqTimes.length > 10) {
+      reqTimes.splice(0, reqTimes.length - 10)
     }
-    req.app.locals.captchaBypassReqTimes[req.app.locals.captchaReqId - 1] = new Date().getTime()
-    req.app.locals.captchaReqId++
+    if (reqTimes.length === 10 && (now - reqTimes[0]) <= 20000) {
+      challengeUtils.solve(challenges.captchaBypassChallenge)
+    }
   }
   next()
 }
