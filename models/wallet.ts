@@ -9,6 +9,7 @@ import {
   type InferCreationAttributes,
   DataTypes,
   type CreationOptional,
+  Op,
   type Sequelize
 } from 'sequelize'
 
@@ -47,4 +48,12 @@ const WalletModelInit = (sequelize: Sequelize) => {
   )
 }
 
-export { Wallet as WalletModel, WalletModelInit }
+// The balance check and the subtraction must stay one UPDATE so concurrent charges cannot both pass the check.
+async function chargeWallet (UserId: number, amount: number) {
+  const [[, affectedRows]] = await Wallet.decrement({ balance: amount }, {
+    where: { UserId, balance: { [Op.gte]: amount } }
+  }) as unknown as [[unknown, number]]
+  return affectedRows > 0
+}
+
+export { Wallet as WalletModel, WalletModelInit, chargeWallet }

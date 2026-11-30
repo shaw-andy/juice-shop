@@ -177,11 +177,11 @@ void describe('/rest/basket/:id/checkout', () => {
       assert.match(res.text, /Quantity error/)
     })
 
-    void it('should return 500 if WalletModel.findOne fails during checkout', async (t) => {
+    void it('should return 500 if the wallet charge fails during checkout', async (t) => {
       const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
       const adminAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
       await request(app).post('/api/BasketItems').set(adminAuthHeader).send({ BasketId: 1, ProductId: 1, quantity: 1 })
-      t.mock.method(WalletModel, 'findOne', () => { throw new Error('Wallet error') })
+      t.mock.method(WalletModel, 'decrement', () => { throw new Error('Wallet error') })
 
       const res = await request(app).post('/rest/basket/1/checkout').set(adminAuthHeader).send({ orderDetails: { paymentId: 'wallet' }, UserId: 1 })
       assert.equal(res.status, 500)
