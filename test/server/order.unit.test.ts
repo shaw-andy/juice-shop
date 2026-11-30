@@ -268,10 +268,10 @@ void describe('order', () => {
     mock.method(BasketModel, 'findOne', async () => basket)
     mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
-    mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
     req.body.orderDetails = { paymentId: 'wallet' }
-    mock.method(WalletModel, 'findOne', async () => ({ balance: 10 }))
+    const decrement = mock.method(WalletModel, 'decrement', async () => [[null, 0]])
+    const update = mock.method(QuantityModel, 'update', async () => [1])
 
     const p = new Promise((resolve) => {
       next = (err: any) => { resolve(err) }
@@ -281,5 +281,7 @@ void describe('order', () => {
     const err = await p as Error
 
     assert.match(err.message, /Insufficient wallet balance/)
+    assert.equal(decrement.mock.callCount(), 1)
+    assert.equal(update.mock.callCount(), 0)
   })
 })

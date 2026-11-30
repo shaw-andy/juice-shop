@@ -6,12 +6,14 @@
 import { type Request, type Response, type NextFunction } from 'express'
 
 import * as challengeUtils from '../lib/challengeUtils'
-import { WalletModel } from '../models/wallet'
+import { WalletModel, chargeWallet } from '../models/wallet'
 import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 import { UserModel } from '../models/user'
 import { CardModel } from '../models/card'
 import * as utils from '../lib/utils'
+
+const DELUXE_FEE = 49
 
 export function upgradeToDeluxe () {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -21,14 +23,10 @@ export function upgradeToDeluxe () {
         res.status(400).json({ status: 'error', error: 'Something went wrong. Please try again!' })
         return
       }
-      if (req.body.paymentMode === 'wallet') {
-        const wallet = await WalletModel.findOne({ where: { UserId: req.body.UserId } })
-        if ((wallet != null) && wallet.balance < 49) {
-          res.status(400).json({ status: 'error', error: 'Insuffienct funds in Wallet' })
-          return
-        } else {
-          await WalletModel.decrement({ balance: 49 }, { where: { UserId: req.body.UserId } })
-        }
+      const paidByWallet = req.body.paymentMode === 'wallet'
+      if (paidByWallet && !await chargeWallet(user.id, DELUXE_FEE)) {
+        res.status(400).json({ status: 'error', error: 'Insuffienct funds in Wallet' })
+        return
       }
 
       if (req.body.paymentMode === 'card') {
@@ -39,8 +37,20 @@ export function upgradeToDeluxe () {
         }
       }
 
+      const upgraded = await UserModel.update(
+        { role: security.roles.deluxe, deluxeToken: security.deluxeToken(user.email) },
+        { where: { id: user.id, role: security.roles.customer } }
+      ).then(([affectedRows]) => affectedRows > 0, () => false)
+      if (!upgraded) {
+        if (paidByWallet) {
+          await WalletModel.increment({ balance: DELUXE_FEE }, { where: { UserId: user.id } })
+        }
+        res.status(400).json({ status: 'error', error: 'Something went wrong. Please try again!' })
+        return
+      }
+
       try {
-        const updatedUser = await user.update({ role: security.roles.deluxe, deluxeToken: security.deluxeToken(user.email) })
+        const updatedUser = await user.reload()
         challengeUtils.solveIf(challenges.freeDeluxeChallenge, () => {
           return security.verify(utils.jwtFrom(req)) && req.body.paymentMode !== 'wallet' && req.body.paymentMode !== 'card'
         })
@@ -60,7 +70,7 @@ export function upgradeToDeluxe () {
 export function deluxeMembershipStatus () {
   return (req: Request, res: Response, next: NextFunction) => {
     if (security.isCustomer(req)) {
-      res.status(200).json({ status: 'success', data: { membershipCost: 49 } })
+      res.status(200).json({ status: 'success', data: { membershipCost: DELUXE_FEE } })
     } else if (security.isDeluxe(req)) {
       res.status(400).json({ status: 'error', error: 'You are already a deluxe member!' })
     } else {
