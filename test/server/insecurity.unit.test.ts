@@ -343,5 +343,19 @@ void describe('insecurity', () => {
     void it('denyAll returns a middleware', () => {
       assert.equal(typeof security.denyAll(), 'function')
     })
+
+    void it('denyAll responds with 401 and never calls next()', () => {
+      const req = { headers: { authorization: `Bearer ${security.authorize()}` }, body: {} } as any
+      let statusSet = 0
+      const res = {
+        status: (s: number) => { statusSet = s; return res },
+        json: () => {}
+      } as any
+      let nextCalled = false
+      const middleware: any = security.denyAll()
+      middleware(req, res, () => { nextCalled = true })
+      assert.equal(statusSet, 401)
+      assert.ok(!nextCalled)
+    })
   })
 })
