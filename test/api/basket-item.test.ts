@@ -73,6 +73,58 @@ void describe('/api/BasketItems', () => {
     assert.equal(res.body.error, 'You can order only up to 5 items of this product.')
   })
 
+  void it('POST same product twice increments quantity of existing basket item', async () => {
+    const firstRes = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: 2, ProductId: 11, quantity: 1 })
+    assert.equal(firstRes.status, 200)
+
+    const secondRes = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: 2, ProductId: 11, quantity: 1 })
+    assert.equal(secondRes.status, 200)
+    assert.equal(secondRes.body.data.id, firstRes.body.data.id)
+    assert.equal(secondRes.body.data.quantity, 2)
+
+    const basketRes = await request(app).get('/rest/basket/2').set(authHeader)
+    assert.equal(basketRes.status, 200)
+    const matchingProducts = basketRes.body.data.Products.filter((product: { id: number }) => product.id === 11)
+    assert.equal(matchingProducts.length, 1)
+    assert.equal(matchingProducts[0].BasketItem.quantity, 2)
+  })
+
+  void it('POST same product beyond allowed quantity in total is forbidden', async () => {
+    const firstRes = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: 2, ProductId: 5, quantity: 3 })
+    assert.equal(firstRes.status, 200)
+
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: 2, ProductId: 5, quantity: 3 })
+    assert.equal(res.status, 400)
+    assert.equal(res.body.error, 'You can order only up to 5 items of this product.')
+  })
+
+  void it('POST same product beyond available quantity in total is forbidden', async () => {
+    const firstRes = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: 2, ProductId: 35, quantity: 5 })
+    assert.equal(firstRes.status, 200)
+
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: 2, ProductId: 35, quantity: 4 })
+    assert.equal(res.status, 400)
+    assert.equal(res.body.error, 'We are out of stock! Sorry for the inconvenience.')
+  })
+
   void it('POST new basket item with invalid basket ID is forbidden', async () => {
     const res = await request(app)
       .post('/api/BasketItems')
