@@ -8,7 +8,11 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, register } from './helpers/auth'
+import { BasketItemModel } from '../../models/basketitem'
+import { ProductModel } from '../../models/product'
+import { challenges } from '../../data/datacache'
+import * as utils from '../../lib/utils'
 
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
@@ -235,4 +239,124 @@ void describe('/api/BasketItems/:id', () => {
       .send({ quantity: 1 })
     assert.equal(res.status, 500)
   })
+
+  void it('PUT update quantity of basket item for product without stock record fails gracefully', async () => {
+    const product = await ProductModel.create({ name: 'Unstocked Juice', description: 'No stock record', price: 1, deluxePrice: 1, image: 'undefined.png' })
+    const orphan = await BasketItemModel.create({ BasketId: 2, ProductId: product.id, quantity: 1 })
+
+    const res = await request(app)
+      .put('/api/BasketItems/' + orphan.id)
+      .set(authHeader)
+      .send({ quantity: 2 })
+    assert.equal(res.status, 500)
+  })
+})
+
+void describe('/api/BasketItems repeated addition of the same product', () => {
+  let userHeader: { Authorization: string, 'content-type': string }
+  let bid: number
+
+  before(async () => {
+    const email = 'repeat.add@juice-sh.op'
+    const password = 'repeatAdd123'
+    await register(app, { email, password })
+    const authentication = await login(app, { email, password })
+    bid = authentication.bid
+    userHeader = {
+      Authorization: 'Bearer ' + authentication.token,
+      'content-type': 'application/json'
+    }
+  })
+
+  void it('POST same product twice increments quantity of the existing basket item', async () => {
+    const first = await request(app)
+      .post('/api/BasketItems')
+      .set(userHeader)
+      .send({ BasketId: bid, ProductId: 1, quantity: 1 })
+    assert.equal(first.status, 200)
+
+    const second = await request(app)
+      .post('/api/BasketItems')
+      .set(userHeader)
+      .send({ BasketId: bid, ProductId: 1, quantity: 1 })
+    assert.equal(second.status, 200)
+    assert.equal(second.body.data.id, first.body.data.id)
+    assert.equal(second.body.data.quantity, 2)
+
+    const basket = await request(app)
+      .get('/rest/basket/' + bid)
+      .set(userHeader)
+    assert.equal(basket.status, 200)
+    const appleJuiceLines = basket.body.data.Products.filter((product: { id: number }) => product.id === 1)
+    assert.equal(appleJuiceLines.length, 1)
+    assert.equal(appleJuiceLines[0].BasketItem.quantity, 2)
+  })
+
+  void it('POST same product beyond the per-user limit of the combined quantity is forbidden', async () => {
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(userHeader)
+      .send({ BasketId: bid, ProductId: 1, quantity: 4 })
+    assert.equal(res.status, 400)
+    assert.equal(res.body.error, 'You can order only up to 5 items of this product.')
+
+    const item = await BasketItemModel.findOne({ where: { BasketId: bid, ProductId: 1 } })
+    assert.equal(item?.quantity, 2)
+  })
+
+  void it('POST same product up to the per-user limit of the combined quantity is allowed', async () => {
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(userHeader)
+      .send({ BasketId: bid, ProductId: 1, quantity: 3 })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.quantity, 5)
+  })
+
+  void it('POST same product beyond available stock of the combined quantity is forbidden', async () => {
+    const first = await request(app)
+      .post('/api/BasketItems')
+      .set(userHeader)
+      .send({ BasketId: bid, ProductId: 35, quantity: 5 })
+    assert.equal(first.status, 200)
+
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(userHeader)
+      .send({ BasketId: bid, ProductId: 35, quantity: 4 })
+    assert.equal(res.status, 400)
+    assert.equal(res.body.error, 'We are out of stock! Sorry for the inconvenience.')
+
+    const item = await BasketItemModel.findOne({ where: { BasketId: bid, ProductId: 35 } })
+    assert.equal(item?.quantity, 5)
+  })
+
+  void it('POST same product concurrently results in a single basket item with the summed quantity', async () => {
+    const responses = await Promise.all([1, 2, 3].map(async () =>
+      await request(app)
+        .post('/api/BasketItems')
+        .set(userHeader)
+        .send({ BasketId: bid, ProductId: 6, quantity: 1 })
+    ))
+    responses.forEach(res => { assert.equal(res.status, 200) })
+
+    const items = await BasketItemModel.findAll({ where: { BasketId: bid, ProductId: 6 } })
+    assert.equal(items.length, 1)
+    assert.equal(items[0].quantity, 3)
+  })
+
+  if (utils.isChallengeEnabled(challenges.basketManipulateChallenge)) {
+    void it('POST with duplicate BasketId still adds the product to the basket of another user', async () => {
+      const res = await request(app)
+        .post('/api/BasketItems')
+        .set(userHeader)
+        .send(`{ "ProductId": 14, "BasketId": "${bid}", "quantity": 1, "BasketId": "1" }`)
+      assert.equal(res.status, 200)
+      assert.equal(String(res.body.data.BasketId), '1')
+      assert.equal(challenges.basketManipulateChallenge.solved, true)
+
+      const item = await BasketItemModel.findOne({ where: { BasketId: 1, ProductId: 14 } })
+      assert.equal(item?.quantity, 1)
+    })
+  }
 })

@@ -4,6 +4,7 @@
  */
 
 import { type Request, type Response, type NextFunction } from 'express'
+import { UniqueConstraintError } from 'sequelize'
 import { BasketItemModel } from '../models/basketitem'
 import { QuantityModel } from '../models/quantity'
 import * as challengeUtils from '../lib/challengeUtils'
@@ -44,9 +45,8 @@ export function addBasketItem () {
       }
       challengeUtils.solveIf(challenges.basketManipulateChallenge, () => { return user && basketItem.BasketId && basketItem.BasketId !== 'undefined' && user.bid != basketItem.BasketId }) // eslint-disable-line eqeqeq
 
-      const basketItemInstance = BasketItemModel.build(basketItem)
       try {
-        const addedBasketItem = await basketItemInstance.save()
+        const addedBasketItem = await addOrIncrementBasketItem(basketItem)
         res.json({ status: 'success', data: addedBasketItem })
       } catch (error) {
         next(error)
@@ -55,11 +55,44 @@ export function addBasketItem () {
   }
 }
 
+async function addOrIncrementBasketItem (basketItem: { ProductId: any, BasketId: any, quantity: any }) {
+  const existingItem = await findExistingBasketItem(basketItem.BasketId, basketItem.ProductId)
+  if (existingItem != null) {
+    return await incrementQuantity(existingItem, basketItem.quantity)
+  }
+  try {
+    return await BasketItemModel.build(basketItem).save()
+  } catch (error) {
+    // A concurrent request for the same product may have created the item in the meantime
+    const concurrentlyAddedItem = error instanceof UniqueConstraintError ? await findExistingBasketItem(basketItem.BasketId, basketItem.ProductId) : null
+    if (concurrentlyAddedItem == null) {
+      throw error
+    }
+    return await incrementQuantity(concurrentlyAddedItem, basketItem.quantity)
+  }
+}
+
+async function findExistingBasketItem (basketId: any, productId: any) {
+  if (!basketId || basketId === 'undefined' || productId == null) {
+    return null
+  }
+  return await BasketItemModel.findOne({ where: { BasketId: basketId, ProductId: productId } })
+}
+
+async function incrementQuantity (basketItem: BasketItemModel, quantity: any) {
+  await basketItem.increment('quantity', { by: Number(quantity) })
+  return await basketItem.reload()
+}
+
 export function quantityCheckBeforeBasketItemAddition () {
-  return (req: Request, res: Response, next: NextFunction) => {
-    void quantityCheck(req, res, next, req.body.ProductId, req.body.quantity).catch((error: Error) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existingItem = await findExistingBasketItem(req.body.BasketId, req.body.ProductId)
+      const quantity = existingItem != null ? existingItem.quantity + Number(req.body.quantity) : req.body.quantity
+      await quantityCheck(req, res, next, req.body.ProductId, quantity)
+    } catch (error) {
       next(error)
-    })
+    }
   }
 }
 export function quantityCheckBeforeBasketItemUpdate () {
@@ -72,7 +105,7 @@ export function quantityCheckBeforeBasketItemUpdate () {
         if (item == null) {
           throw new Error('No such item found!')
         }
-        void quantityCheck(req, res, next, item.ProductId, req.body.quantity)
+        await quantityCheck(req, res, next, item.ProductId, req.body.quantity)
       } else {
         next()
       }
