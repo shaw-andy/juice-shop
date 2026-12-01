@@ -13,35 +13,35 @@ interface codeFix {
   correct: number
 }
 
-type cache = Record<string, codeFix>
-
-const CodeFixes: cache = {}
+const CodeFixes = new Map<string, codeFix>()
 
 export const readFixes = (key: string) => {
-  if (CodeFixes[key]) {
-    return CodeFixes[key]
+  const cached = CodeFixes.get(key)
+  if (cached) {
+    return cached
   }
   const files = fs.readdirSync(FixesDir)
   const fixes: string[] = []
   let correct: number = -1
   for (const file of files) {
-    if (file.startsWith(`${key}_`)) {
-      const fix = fs.readFileSync(`${FixesDir}/${file}`).toString()
-      const metadata = file.split('_')
-      const number = metadata[1]
-      fixes.push(fix)
-      if (metadata.length === 3) {
-        correct = parseInt(number, 10)
-        correct--
-      }
+    const metadata = file.split('_')
+    if (metadata.length < 2 || metadata[0] !== key) {
+      continue
+    }
+    const fix = fs.readFileSync(`${FixesDir}/${file}`).toString()
+    const number = metadata[1]
+    fixes.push(fix)
+    if (metadata.length === 3) {
+      correct = parseInt(number, 10)
+      correct--
     }
   }
 
-  CodeFixes[key] = {
-    fixes,
-    correct
+  const codeFix = { fixes, correct }
+  if (fixes.length > 0) {
+    CodeFixes.set(key, codeFix)
   }
-  return CodeFixes[key]
+  return codeFix
 }
 
 interface FixesRequestParams {
