@@ -22,6 +22,7 @@ import { EditorView, basicSetup } from 'codemirror'
 import { EditorState } from '@codemirror/state'
 import { getLanguageExtension } from '../shared/codemirror-extensions'
 import { juiceShopTheme } from '../shared/codemirror-theme'
+import { SEPOLIA_CHAIN_ID, SepoliaWalletSession, WrongNetworkError } from '../shared/sepolia-wallet-session'
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const client = createClient({
@@ -53,7 +54,7 @@ export class Web3SandboxComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly keysService = inject(KeysService)
   private readonly snackBarHelperService = inject(SnackBarHelperService)
   private readonly changeDetectorRef = inject(ChangeDetectorRef)
-
+  private readonly walletSession = new SepoliaWalletSession()
 
   ngOnInit (): void {
     this.handleAuth()
@@ -61,8 +62,11 @@ export class Web3SandboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   userData: object
-  session = false
   metamaskAddress = ''
+
+  get session (): boolean {
+    return this.walletSession.active
+  }
   selectedContractName: string
   compiledContracts = []
   deployedContractAddress = ''
@@ -154,7 +158,7 @@ contract HelloWorld {
         return
       }
 
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
+      const provider = await this.walletSession.signingProvider(window.ethereum)
       const signer = provider.getSigner()
 
       const contractBytecode = selectedContract.evm.bytecode.object
@@ -193,7 +197,15 @@ contract HelloWorld {
 
       console.log(this.contractFunctions)
     } catch (error) {
+      this.notifyIfWrongNetwork(error)
       console.error('Error deploying contract:', error)
+    }
+  }
+
+  private notifyIfWrongNetwork (error: unknown) {
+    if (error instanceof WrongNetworkError) {
+      this.snackBarHelperService.open('PLEASE_CONNECT_TO_SEPOLIA_NETWORK', 'errorBar')
+      this.changeDetectorRef.detectChanges()
     }
   }
 
@@ -218,7 +230,7 @@ contract HelloWorld {
       const selectedContract =
         this.compiledContracts[this.selectedContractName]
 
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
+      const provider = await this.walletSession.signingProvider(window.ethereum)
       const signer = provider.getSigner()
       const contract = new ethers.Contract(
         this.deployedContractAddress,
@@ -266,6 +278,7 @@ contract HelloWorld {
       }
       console.log('Invoked:', transaction)
     } catch (error) {
+      this.notifyIfWrongNetwork(error)
       console.error('Error invoking function', error)
       const updatedFunc = this.contractFunctions.find(
         (f) => f.name === func.name
@@ -285,6 +298,7 @@ contract HelloWorld {
   }
 
   async handleAuth () {
+    const ticket = this.walletSession.revoke()
     try {
       const { isConnected } = getAccount()
 
@@ -319,20 +333,15 @@ contract HelloWorld {
           }
         ]
       })
-      const targetChainId = '11155111'
-      const currentChainId = String(provider.chain?.id)
-
-      if (provider && currentChainId !== targetChainId) {
-        this.session = false
+      if (provider.chain?.id !== SEPOLIA_CHAIN_ID) {
         this.snackBarHelperService.open('PLEASE_CONNECT_TO_SEPOLIA_NETWORK', 'errorBar')
       } else {
-        console.log('Should show ethereum chain now')
-        this.session = true
+        this.walletSession.grant(ticket)
       }
       console.log('session', this.session)
-      this.changeDetectorRef.detectChanges()
     } catch (err) {
       console.log('An error occurred', err)
     }
+    this.changeDetectorRef.detectChanges()
   }
 }

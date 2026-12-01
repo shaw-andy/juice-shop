@@ -22,6 +22,7 @@ import { MatFormFieldModule, MatLabel } from '@angular/material/form-field'
 import { MatButtonModule } from '@angular/material/button'
 import { MatCardModule } from '@angular/material/card'
 import { MatIconModule } from '@angular/material/icon'
+import { SEPOLIA_CHAIN_ID, SepoliaWalletSession, WrongNetworkError } from '../shared/sepolia-wallet-session'
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const client = createClient({
@@ -46,10 +47,9 @@ export class FaucetComponent implements OnInit {
   private readonly snackBarHelperService = inject(SnackBarHelperService)
   private readonly translateService = inject(TranslateService)
   private readonly changeDetectorRef = inject(ChangeDetectorRef)
-
+  private readonly walletSession = new SepoliaWalletSession()
 
   userData: object
-  session = false
   deployedContractAddress = ''
   BEEBalance = 0
   myBEEBalance = 0
@@ -60,6 +60,10 @@ export class FaucetComponent implements OnInit {
   nftMintText = 'Mint the Pot - 1000 BEE'
   errorMessage = ''
   metamaskAddress = ''
+
+  get session (): boolean {
+    return this.walletSession.active
+  }
 
   ngOnInit (): void {
     this.translateService.get('NFT_MINT_TEXT_INTRO').subscribe((translatedString: string) => {
@@ -156,6 +160,7 @@ export class FaucetComponent implements OnInit {
   }
 
   async handleAuth () {
+    const ticket = this.walletSession.revoke()
     try {
       const { isConnected } = getAccount()
 
@@ -190,22 +195,23 @@ export class FaucetComponent implements OnInit {
           }
         ]
       })
-      const targetChainId = '11155111'
-      const currentChainId = String(provider.chain?.id)
-
-      if (provider && currentChainId !== targetChainId) {
-        this.session = false
+      if (provider.chain?.id !== SEPOLIA_CHAIN_ID) {
         this.snackBarHelperService.open('PLEASE_CONNECT_TO_SEPOLIA_NETWORK', 'errorBar')
-      } else {
-        console.log('Should show ethereum chain now')
-        this.session = true
+      } else if (this.walletSession.grant(ticket)) {
         await this.fetchBeeBalance()
         await this.fetchMyBeeBalance()
       }
       console.log('session', this.session)
-      this.changeDetectorRef.detectChanges()
     } catch (err) {
       console.log(err)
+    }
+    this.changeDetectorRef.detectChanges()
+  }
+
+  private notifyIfWrongNetwork (error: unknown) {
+    if (error instanceof WrongNetworkError) {
+      this.snackBarHelperService.open('PLEASE_CONNECT_TO_SEPOLIA_NETWORK', 'errorBar')
+      this.changeDetectorRef.detectChanges()
     }
   }
 
@@ -215,7 +221,7 @@ export class FaucetComponent implements OnInit {
       return
     }
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
+      const provider = await this.walletSession.signingProvider(window.ethereum)
       const signer = provider.getSigner()
       const userAddress = await signer.getAddress()
 
@@ -240,6 +246,7 @@ export class FaucetComponent implements OnInit {
       this.fetchBeeBalance()
       this.fetchMyBeeBalance()
     } catch (error) {
+      this.notifyIfWrongNetwork(error)
       console.error('Error extracting BEEs:', error.message)
       this.errorMessage = error.message
     }
@@ -254,7 +261,7 @@ export class FaucetComponent implements OnInit {
       this.nftMintText = translatedString
     })
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
+      const provider = await this.walletSession.signingProvider(window.ethereum)
       const signer = provider.getSigner()
       const amountToApprove = ethers.utils.parseUnits('1000', '18')
       const BeeTokenContract = new ethers.Contract(
@@ -306,12 +313,13 @@ export class FaucetComponent implements OnInit {
 
       console.log('NFT minted successfully!')
     } catch (error) {
+      this.notifyIfWrongNetwork(error)
       console.error('Error minting NFT:', error)
     }
   }
 
   async signOut () {
+    this.walletSession.revoke()
     await disconnect()
-    this.session = false
   }
 }

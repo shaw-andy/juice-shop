@@ -18,6 +18,7 @@ import { TranslateModule } from '@ngx-translate/core'
 
 import { MatButtonModule } from '@angular/material/button'
 import { MatCardModule } from '@angular/material/card'
+import { SEPOLIA_CHAIN_ID, SepoliaWalletSession, WrongNetworkError } from '../shared/sepolia-wallet-session'
 const { ethereum } = window
 const BankAddress = '0x413744D59d31AFDC2889aeE602636177805Bd7b0'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -37,10 +38,9 @@ export class WalletWeb3Component implements OnInit {
   private readonly keysService = inject(KeysService)
   private readonly snackBarHelperService = inject(SnackBarHelperService)
   private readonly changeDetectorRef = inject(ChangeDetectorRef)
-
+  private readonly walletSession = new SepoliaWalletSession()
 
   userData: object
-  session = false
   walletBalance = '0'
   myBEEBalance = 0
   inputAmount: number = null
@@ -49,6 +49,11 @@ export class WalletWeb3Component implements OnInit {
   challengeSolved = false
   errorMessage = ''
   metamaskAddress = ''
+
+  get session (): boolean {
+    return this.walletSession.active
+  }
+
   ngOnInit (): void {
     this.handleAuth()
     window.ethereum.on('chainChanged', this.handleChainChanged.bind(this))
@@ -58,9 +63,20 @@ export class WalletWeb3Component implements OnInit {
     await this.handleAuth()
   }
 
+  private notifyIfWrongNetwork (error: unknown) {
+    if (error instanceof WrongNetworkError) {
+      this.snackBarHelperService.open('PLEASE_CONNECT_TO_SEPOLIA_NETWORK', 'errorBar')
+      this.changeDetectorRef.detectChanges()
+    }
+  }
+
   async depositETH () {
+    if (!this.session) {
+      this.snackBarHelperService.open('PLEASE_CONNECT_WEB3_WALLET', 'errorBar')
+      return
+    }
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
+      const provider = await this.walletSession.signingProvider(window.ethereum)
       const signer = provider.getSigner()
 
       const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
@@ -72,13 +88,18 @@ export class WalletWeb3Component implements OnInit {
       const txConfirmation = await transaction.wait()
       this.getUserEthBalance()
     } catch (error) {
+      this.notifyIfWrongNetwork(error)
       this.errorMessage = error.message
     }
   }
 
   async withdrawETH () {
+    if (!this.session) {
+      this.snackBarHelperService.open('PLEASE_CONNECT_WEB3_WALLET', 'errorBar')
+      return
+    }
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
+      const provider = await this.walletSession.signingProvider(window.ethereum)
       const signer = provider.getSigner()
 
       const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
@@ -90,6 +111,7 @@ export class WalletWeb3Component implements OnInit {
       const txConfirmation = await transaction.wait()
       this.getUserEthBalance()
     } catch (error) {
+      this.notifyIfWrongNetwork(error)
       this.errorMessage = error.message
     }
   }
@@ -108,6 +130,7 @@ export class WalletWeb3Component implements OnInit {
   }
 
   async handleAuth () {
+    const ticket = this.walletSession.revoke()
     try {
       const { isConnected } = getAccount()
 
@@ -155,19 +178,14 @@ export class WalletWeb3Component implements OnInit {
           }
         ]
       })
-      const targetChainId = '11155111'
-      const currentChainId = String(provider.chain?.id)
-
-      if (provider && currentChainId !== targetChainId) {
-        this.session = false
+      if (provider.chain?.id !== SEPOLIA_CHAIN_ID) {
         this.snackBarHelperService.open('PLEASE_CONNECT_TO_SEPOLIA_NETWORK', 'errorBar')
-      } else {
-        this.session = true
+      } else if (this.walletSession.grant(ticket)) {
         this.getUserEthBalance()
       }
-      this.changeDetectorRef.detectChanges()
     } catch (err) {
       console.log(err)
     }
+    this.changeDetectorRef.detectChanges()
   }
 }
