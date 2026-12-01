@@ -9,6 +9,9 @@ import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { BasketItemModel } from '../../models/basketitem'
+import { QuantityModel } from '../../models/quantity'
+import * as datacache from '../../data/datacache'
 
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
@@ -88,6 +91,107 @@ void describe('/api/BasketItems', () => {
       .set(authHeader)
       .send({ BasketId: 2, ProductId: 999, quantity: 1 })
     assert.equal(res.status, 500) // quantityCheck throws Error which is caught and passed to next(error)
+  })
+
+  void describe('adding a product that is already in the basket', () => {
+    void it('increments the quantity of the existing basket item instead of creating a new one', async () => {
+      const firstRes = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send({ BasketId: 2, ProductId: 5, quantity: 1 })
+      assert.equal(firstRes.status, 200)
+
+      const secondRes = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send({ BasketId: 2, ProductId: 5, quantity: 1 })
+      assert.equal(secondRes.status, 200)
+      assert.equal(secondRes.body.data.id, firstRes.body.data.id)
+      assert.equal(secondRes.body.data.quantity, 2)
+
+      assert.equal(await BasketItemModel.count({ where: { BasketId: 2, ProductId: 5 } }), 1)
+
+      const basketRes = await request(app).get('/rest/basket/2').set(authHeader)
+      assert.equal(basketRes.status, 200)
+      const lemonJuiceLines = basketRes.body.data.Products.filter((product: { id: number }) => product.id === 5)
+      assert.equal(lemonJuiceLines.length, 1)
+      assert.equal(lemonJuiceLines[0].BasketItem.quantity, 2)
+    })
+
+    void it('rejects exceeding the per-user limit with the combined quantity', async () => {
+      const res = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send({ BasketId: 2, ProductId: 5, quantity: 4 })
+      assert.equal(res.status, 400)
+      assert.equal(res.body.error, 'You can order only up to 5 items of this product.')
+
+      const basketItem = await BasketItemModel.findOne({ where: { BasketId: 2, ProductId: 5 } })
+      assert.equal(basketItem?.quantity, 2)
+    })
+
+    void it('allows reaching exactly the per-user limit with the combined quantity', async () => {
+      const res = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send({ BasketId: 2, ProductId: 5, quantity: 3 })
+      assert.equal(res.status, 200)
+      assert.equal(res.body.data.quantity, 5)
+    })
+
+    void it('rejects exceeding the stock with the combined quantity', async () => {
+      const stock = (await QuantityModel.findOne({ where: { ProductId: 13 } }))!.quantity
+
+      const firstRes = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send({ BasketId: 2, ProductId: 13, quantity: 1 })
+      assert.equal(firstRes.status, 200)
+
+      const res = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send({ BasketId: 2, ProductId: 13, quantity: stock })
+      assert.equal(res.status, 400)
+      assert.equal(res.body.error, 'We are out of stock! Sorry for the inconvenience.')
+
+      const basketItem = await BasketItemModel.findOne({ where: { BasketId: 2, ProductId: 13 } })
+      assert.equal(basketItem?.quantity, 1)
+    })
+
+    void it('increments the existing basket item when it was inserted concurrently', async (t) => {
+      const existing = await BasketItemModel.findOne({ where: { BasketId: 2, ProductId: 4 } })
+      assert.ok(existing)
+
+      const originalFindOne = BasketItemModel.findOne.bind(BasketItemModel)
+      let lookups = 0
+      t.mock.method(BasketItemModel, 'findOne', async (...args: Parameters<typeof BasketItemModel.findOne>) => {
+        return ++lookups <= 2 ? null : await originalFindOne(...args)
+      })
+
+      const res = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send({ BasketId: 2, ProductId: 4, quantity: 1 })
+      assert.equal(res.status, 200)
+      assert.equal(res.body.data.id, existing.id)
+      assert.equal(res.body.data.quantity, existing.quantity + 1)
+    })
+
+    void it('still solves basketManipulateChallenge with duplicate BasketId keys and increments the target basket', async () => {
+      datacache.challenges.basketManipulateChallenge.solved = false
+      const existing = await BasketItemModel.findOne({ where: { BasketId: 1, ProductId: 1 } })
+      assert.ok(existing)
+
+      const res = await request(app)
+        .post('/api/BasketItems')
+        .set(authHeader)
+        .send('{ "ProductId": 1, "BasketId": "2", "quantity": 1, "BasketId": "1" }')
+      assert.equal(res.status, 200)
+      assert.equal(res.body.data.id, existing.id)
+      assert.equal(res.body.data.quantity, existing.quantity + 1)
+      assert.equal(datacache.challenges.basketManipulateChallenge.solved, true)
+    })
   })
 })
 
@@ -234,5 +338,21 @@ void describe('/api/BasketItems/:id', () => {
       .set(authHeader)
       .send({ quantity: 1 })
     assert.equal(res.status, 500)
+  })
+
+  void it('PUT update basket item passes errors from the quantity check to the error handler', async (t) => {
+    const createRes = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: 2, ProductId: 11, quantity: 1 })
+    assert.equal(createRes.status, 200)
+
+    t.mock.method(QuantityModel, 'findOne', async () => null)
+    const res = await request(app)
+      .put('/api/BasketItems/' + createRes.body.data.id)
+      .set(authHeader)
+      .send({ quantity: 2 })
+    assert.equal(res.status, 500)
+    assert.match(res.text, /No such product found!/)
   })
 })
