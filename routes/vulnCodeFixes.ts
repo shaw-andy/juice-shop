@@ -4,6 +4,7 @@ import { type NextFunction, type Request, type Response } from 'express'
 
 import * as accuracy from '../lib/accuracy'
 import * as challengeUtils from '../lib/challengeUtils'
+import { getCodeChallenges } from '../lib/codingChallenges'
 import { type ChallengeKey } from '@juice-shop/models/challenge'
 
 const FixesDir = 'data/static/codefixes'
@@ -11,6 +12,10 @@ const FixesDir = 'data/static/codefixes'
 interface codeFix {
   fixes: string[]
   correct: number
+}
+
+interface CodingChallengeInfo {
+  fixes?: Array<{ id: number, explanation?: string }>
 }
 
 type cache = Record<string, codeFix>
@@ -70,16 +75,18 @@ export const serveCodeFixes = () => (req: Request<FixesRequestParams, Record<str
 export const checkCorrectFix = () => async (req: Request<Record<string, unknown>, Record<string, unknown>, VerdictRequestBody>, res: Response, next: NextFunction) => {
   const key = req.body.key
   const selectedFix = req.body.selectedFix
-  const fixData = readFixes(key)
-  if (fixData.fixes.length === 0) {
+  const codeChallenges = await getCodeChallenges()
+  const fixData = codeChallenges.has(key) ? readFixes(key) : undefined
+  if (fixData == null || fixData.fixes.length === 0) {
     res.status(404).json({
       error: 'No fixes found for the snippet!'
     })
   } else {
     let explanation
-    if (fs.existsSync('./data/static/codefixes/' + key + '.info.yml')) {
-      const codingChallengeInfos = yaml.load(fs.readFileSync('./data/static/codefixes/' + key + '.info.yml', 'utf8'))
-      const selectedFixInfo = codingChallengeInfos?.fixes.find(({ id }: { id: number }) => id === selectedFix + 1)
+    const infoFile = `${FixesDir}/${key}.info.yml`
+    if (fs.existsSync(infoFile)) {
+      const codingChallengeInfos = yaml.safeLoad(fs.readFileSync(infoFile, 'utf8')) as CodingChallengeInfo | undefined
+      const selectedFixInfo = codingChallengeInfos?.fixes?.find(({ id }) => id === selectedFix + 1)
       if (selectedFixInfo?.explanation) explanation = res.__(selectedFixInfo.explanation)
     }
     if (selectedFix === fixData.correct) {
