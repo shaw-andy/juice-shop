@@ -165,6 +165,29 @@ describe('ServerStartedNotificationComponent', () => {
         expect(component.hackingProgress.autoRestoreMessage).toBeUndefined()
     })
 
+    it('should restore progress only once per server start', () => {
+        vi.spyOn(mockSocket, 'on').mockImplementation(() => {})
+        localStorage.removeItem('restoredServerStart')
+        cookieService.put('continueCode', 'CODE')
+        component.ngOnInit()
+        const callback = vi.mocked(mockSocket.on).mock.calls[0][1]
+        callback('start-1')
+        callback('start-1')
+        expect(challengeService.restoreProgress).toHaveBeenCalledTimes(1)
+        expect(localStorage.getItem('restoredServerStart')).toBe('start-1')
+    })
+
+    it('should restore progress again after a new server start', () => {
+        vi.spyOn(mockSocket, 'on').mockImplementation(() => {})
+        localStorage.setItem('restoredServerStart', 'start-1')
+        cookieService.put('continueCode', 'CODE')
+        component.ngOnInit()
+        const callback = vi.mocked(mockSocket.on).mock.calls[0][1]
+        callback('start-2')
+        expect(challengeService.restoreProgress).toHaveBeenCalledTimes(1)
+        expect(localStorage.getItem('restoredServerStart')).toBe('start-2')
+    })
+
     it('should remove the restore message when closing the notification', () => {
         component.closeNotification()
         expect(component.hackingProgress.autoRestoreMessage).toBeNull()
