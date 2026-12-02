@@ -85,6 +85,12 @@
   },
   "overrides": {
     "lru-cache@^11": "~11.2.7",
+    "engine.io-client": {
+      "ws": "7.5.14"
+    },
+    "@ethersproject/providers": {
+      "ws": "8.23.0"
+    },
     "angularx-qrcode": {
       "@angular/core": "$@angular/core",
       "@angular/common": "$@angular/common"
