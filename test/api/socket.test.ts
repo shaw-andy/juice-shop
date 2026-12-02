@@ -83,3 +83,30 @@ void describe('WebSocket', () => {
     assert.ok(true)
   })
 })
+
+void describe('WebSocket server started event', () => {
+  async function receiveServerStarted (): Promise<string> {
+    const client = ioClient(`http://localhost:${serverPort}`, { forceNew: true, reconnection: false })
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => { reject(new Error('server started was not received')) }, 2000)
+        client.on('server started', (serverStartId: string) => {
+          clearTimeout(timer)
+          resolve(serverStartId)
+        })
+      })
+    } finally {
+      client.disconnect()
+    }
+  }
+
+  void it('is sent to every connecting socket with the same server start id', async () => {
+    const first = await receiveServerStarted()
+    const second = await receiveServerStarted()
+    const third = await receiveServerStarted()
+    assert.equal(typeof first, 'string')
+    assert.ok(first.length > 0)
+    assert.equal(second, first)
+    assert.equal(third, first)
+  })
+})

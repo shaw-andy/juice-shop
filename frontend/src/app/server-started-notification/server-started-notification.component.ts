@@ -36,7 +36,11 @@ export class ServerStartedNotificationComponent implements OnInit {
 
   ngOnInit (): void {
     this.ngZone.runOutsideAngular(() => {
-      this.io.socket().on('server started', () => {
+      this.io.socket().on('server started', (serverStartId?: string) => {
+        if (serverStartId) {
+          if (localStorage.getItem('restoredServerStart') === serverStartId) return
+          localStorage.setItem('restoredServerStart', serverStartId)
+        }
         const continueCode = this.cookieService.get('continueCode')
         const continueCodeFindIt = this.cookieService.get('continueCodeFindIt')
         const continueCodeFixIt = this.cookieService.get('continueCodeFixIt')

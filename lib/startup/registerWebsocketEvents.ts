@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { randomUUID } from 'node:crypto'
 import config from 'config'
 import { Server } from 'socket.io'
 import { notifications, challenges } from '../../data/datacache'
 import * as challengeUtils from '../challengeUtils'
 import * as security from '../insecurity'
 
-let firstConnectedSocket: any = null
+const serverStartId = randomUUID()
 
 const globalWithSocketIO = global as typeof globalThis & {
   io: Server
@@ -20,10 +21,7 @@ const registerWebsocketEvents = (server: any) => {
   globalWithSocketIO.io = io
 
   io.on('connection', (socket: any) => {
-    if (firstConnectedSocket === null) {
-      socket.emit('server started')
-      firstConnectedSocket = socket.id
-    }
+    socket.emit('server started', serverStartId)
 
     notifications.forEach((notification: any) => {
       socket.emit('challenge solved', notification)
