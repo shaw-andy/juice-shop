@@ -3,6 +3,7 @@ import { KeysService } from '../Services/keys.service'
 import { SnackBarHelperService } from '../Services/snack-bar-helper.service'
 import { web3WalletABI } from '../../assets/public/ContractABIs'
 import { getDefaultProvider, ethers } from 'ethers'
+import { sendOnSepolia, sepoliaSigner } from '../shared/sepolia-wallet'
 import {
   createClient,
   connect,
@@ -49,6 +50,7 @@ export class WalletWeb3Component implements OnInit {
   challengeSolved = false
   errorMessage = ''
   metamaskAddress = ''
+  private authAttempt = 0
   ngOnInit (): void {
     this.handleAuth()
     window.ethereum.on('chainChanged', this.handleChainChanged.bind(this))
@@ -60,14 +62,13 @@ export class WalletWeb3Component implements OnInit {
 
   async depositETH () {
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
 
       const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
       const depositAmount = this.inputAmount.toString()
-      const transaction = await contract.ethdeposit(this.metamaskAddress, {
+      const transaction = await sendOnSepolia(signer, await contract.populateTransaction.ethdeposit(this.metamaskAddress, {
         value: ethers.utils.parseEther(depositAmount)
-      })
+      }))
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const txConfirmation = await transaction.wait()
       this.getUserEthBalance()
@@ -78,14 +79,13 @@ export class WalletWeb3Component implements OnInit {
 
   async withdrawETH () {
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
 
       const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
       const withdrawalAmount = this.inputAmount.toString()
-      const transaction = await contract.withdraw(
+      const transaction = await sendOnSepolia(signer, await contract.populateTransaction.withdraw(
         ethers.utils.parseEther(withdrawalAmount)
-      )
+      ))
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const txConfirmation = await transaction.wait()
       this.getUserEthBalance()
@@ -96,8 +96,7 @@ export class WalletWeb3Component implements OnInit {
 
   async getUserEthBalance () {
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
       const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
       const userBalance = await contract.balanceOf(this.metamaskAddress)
       const formattedBalance = ethers.utils.formatEther(userBalance)
@@ -108,6 +107,8 @@ export class WalletWeb3Component implements OnInit {
   }
 
   async handleAuth () {
+    const attempt = ++this.authAttempt
+    this.session = false
     try {
       const { isConnected } = getAccount()
 
@@ -155,6 +156,9 @@ export class WalletWeb3Component implements OnInit {
           }
         ]
       })
+      if (attempt !== this.authAttempt) {
+        return
+      }
       const targetChainId = '11155111'
       const currentChainId = String(provider.chain?.id)
 
@@ -167,6 +171,9 @@ export class WalletWeb3Component implements OnInit {
       }
       this.changeDetectorRef.detectChanges()
     } catch (err) {
+      if (attempt === this.authAttempt) {
+        this.session = false
+      }
       console.log(err)
     }
   }

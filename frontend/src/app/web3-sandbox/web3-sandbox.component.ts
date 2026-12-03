@@ -2,6 +2,7 @@ import { Component, ChangeDetectorRef, inject, OnInit, OnDestroy, AfterViewInit,
 import { KeysService } from '../Services/keys.service'
 import { SnackBarHelperService } from '../Services/snack-bar-helper.service'
 import { getDefaultProvider, ethers } from 'ethers'
+import { sendOnSepolia, sepoliaSigner } from '../shared/sepolia-wallet'
 import {
   createClient,
   connect,
@@ -62,6 +63,7 @@ export class Web3SandboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   userData: object
   session = false
+  private authAttempt = 0
   metamaskAddress = ''
   selectedContractName: string
   compiledContracts = []
@@ -154,8 +156,7 @@ contract HelloWorld {
         return
       }
 
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
 
       const contractBytecode = selectedContract.evm.bytecode.object
       const contractAbi = selectedContract.abi
@@ -172,9 +173,9 @@ contract HelloWorld {
           'gwei'
         )
       }
-      const contract = await factory.deploy(transactionOptions)
-      await contract.deployed()
-      this.deployedContractAddress = contract.address
+      const deployment = await sendOnSepolia(signer, factory.getDeployTransaction(transactionOptions))
+      const receipt = await deployment.wait()
+      this.deployedContractAddress = receipt.contractAddress
 
       this.contractFunctions = contractAbi
         .filter((item) => item.type === 'function')
@@ -218,8 +219,7 @@ contract HelloWorld {
       const selectedContract =
         this.compiledContracts[this.selectedContractName]
 
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
       const contract = new ethers.Contract(
         this.deployedContractAddress,
         selectedContract.abi,
@@ -240,10 +240,9 @@ contract HelloWorld {
           'gwei'
         )
       }
-      const transaction = await contract.functions[func.name](
-        ...inputs,
-        transactionOptions
-      )
+      const transaction = contract.interface.getFunction(func.name).constant
+        ? await contract.functions[func.name](...inputs, transactionOptions)
+        : await sendOnSepolia(signer, await contract.populateTransaction[func.name](...inputs, transactionOptions))
       console.log(transaction)
 
       if (
@@ -285,6 +284,8 @@ contract HelloWorld {
   }
 
   async handleAuth () {
+    const attempt = ++this.authAttempt
+    this.session = false
     try {
       const { isConnected } = getAccount()
 
@@ -319,6 +320,9 @@ contract HelloWorld {
           }
         ]
       })
+      if (attempt !== this.authAttempt) {
+        return
+      }
       const targetChainId = '11155111'
       const currentChainId = String(provider.chain?.id)
 
@@ -332,6 +336,9 @@ contract HelloWorld {
       console.log('session', this.session)
       this.changeDetectorRef.detectChanges()
     } catch (err) {
+      if (attempt === this.authAttempt) {
+        this.session = false
+      }
       console.log('An error occurred', err)
     }
   }
