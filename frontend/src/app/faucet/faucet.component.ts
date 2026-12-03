@@ -8,6 +8,7 @@ import {
   nftABI
 } from '../../assets/public/ContractABIs'
 import { getDefaultProvider, ethers, type BigNumber } from 'ethers'
+import { sendOnSepolia, sepoliaSigner } from '../shared/sepolia-wallet'
 import {
   createClient,
   connect,
@@ -60,6 +61,7 @@ export class FaucetComponent implements OnInit {
   nftMintText = 'Mint the Pot - 1000 BEE'
   errorMessage = ''
   metamaskAddress = ''
+  private authAttempt = 0
 
   ngOnInit (): void {
     this.translateService.get('NFT_MINT_TEXT_INTRO').subscribe((translatedString: string) => {
@@ -108,8 +110,7 @@ export class FaucetComponent implements OnInit {
 
   async fetchMyBeeBalance () {
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
 
       const contract = new ethers.Contract(
         BeeTokenAddress,
@@ -135,8 +136,7 @@ export class FaucetComponent implements OnInit {
 
   async fetchBeeBalance () {
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
 
       const contract = new ethers.Contract(
         BeeFaucetAddress,
@@ -156,6 +156,8 @@ export class FaucetComponent implements OnInit {
   }
 
   async handleAuth () {
+    const attempt = ++this.authAttempt
+    this.session = false
     try {
       const { isConnected } = getAccount()
 
@@ -190,6 +192,9 @@ export class FaucetComponent implements OnInit {
           }
         ]
       })
+      if (attempt !== this.authAttempt) {
+        return
+      }
       const targetChainId = '11155111'
       const currentChainId = String(provider.chain?.id)
 
@@ -205,6 +210,9 @@ export class FaucetComponent implements OnInit {
       console.log('session', this.session)
       this.changeDetectorRef.detectChanges()
     } catch (err) {
+      if (attempt === this.authAttempt) {
+        this.session = false
+      }
       console.log(err)
     }
   }
@@ -215,11 +223,10 @@ export class FaucetComponent implements OnInit {
       return
     }
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
       const userAddress = await signer.getAddress()
 
-      const balanceBigNumber = await provider.getBalance(userAddress)
+      const balanceBigNumber = await signer.provider.getBalance(userAddress)
 
       const balanceEth = ethers.utils.formatEther(balanceBigNumber)
 
@@ -233,7 +240,7 @@ export class FaucetComponent implements OnInit {
         BeeFaucetABI,
         signer
       )
-      const tx = await contract.withdraw(amount)
+      const tx = await sendOnSepolia(signer, await contract.populateTransaction.withdraw(amount))
       await tx.wait()
 
       console.log('BEE tokens extracted successfully')
@@ -254,18 +261,17 @@ export class FaucetComponent implements OnInit {
       this.nftMintText = translatedString
     })
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
+      const signer = sepoliaSigner()
       const amountToApprove = ethers.utils.parseUnits('1000', '18')
       const BeeTokenContract = new ethers.Contract(
         BeeTokenAddress,
         BeeTokenABI,
         signer
       )
-      const approvalTx = await BeeTokenContract.approve(
+      const approvalTx = await sendOnSepolia(signer, await BeeTokenContract.populateTransaction.approve(
         nftAddress,
         amountToApprove
-      )
+      ))
 
       await approvalTx.wait()
       this.translateService.get('NFT_MINT_TEXT_CONFIRM').subscribe((translatedString: string) => {
@@ -274,7 +280,7 @@ export class FaucetComponent implements OnInit {
 
       const contract = new ethers.Contract(nftAddress, nftABI, signer)
 
-      const transaction = await contract.mintNFT()
+      const transaction = await sendOnSepolia(signer, await contract.populateTransaction.mintNFT())
       console.log(transaction)
       this.translateService.get('NFT_MINT_TEXT_IN_PROGRESS').subscribe((translatedString: string) => {
         this.nftMintText = translatedString
@@ -311,7 +317,8 @@ export class FaucetComponent implements OnInit {
   }
 
   async signOut () {
-    await disconnect()
+    this.authAttempt++
     this.session = false
+    await disconnect()
   }
 }
