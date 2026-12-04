@@ -3,6 +3,8 @@ import path from 'node:path'
 import logger from './logger'
 
 export const SNIPPET_PATHS = Object.freeze(['./server.ts', './routes', './lib', './data', './data/static/web3-snippets', './frontend/src/app', './models', './infrastructure'])
+// runtime data such as data/juiceshop.sqlite can hold user input and must never be parsed as challenge source
+export const SNIPPET_FILE_EXTENSIONS = Object.freeze(['.ts', '.js', '.sol', '.yml', '.yaml', '.tf'])
 
 interface FileMatch {
   path: string
@@ -25,7 +27,7 @@ export const findFilesWithCodeChallenges = async (paths: readonly string[]): Pro
           files.map(file => path.resolve(currPath, file))
         )
         matches.push(...moreMatches)
-      } else {
+      } else if (SNIPPET_FILE_EXTENSIONS.includes(path.extname(currPath).toLowerCase())) {
         const code = await fs.readFile(currPath, 'utf8')
         if (
           // strings are split so that it doesn't find itself...
@@ -52,7 +54,14 @@ function getCodeChallengesFromFile (file: FileMatch) {
     .flatMap(match => match.groups?.challenges?.split(' ') ?? [])
     .filter(Boolean)
 
-  return challenges.map((challengeKey) => getCodingChallengeFromFileContent(fileContent, challengeKey))
+  return challenges.flatMap((challengeKey) => {
+    try {
+      return [getCodingChallengeFromFileContent(fileContent, challengeKey)]
+    } catch (e) {
+      logger.warn(`Coding challenge ${challengeKey} in ${file.path} could not be parsed and will not be available: ${e instanceof Error ? e.message : String(e)}`)
+      return []
+    }
+  })
 }
 
 export function getCodingChallengeFromFileContent (source: string, challengeKey: string) {
@@ -96,17 +105,18 @@ export class BrokenBoundary extends Error {
 let _internalCodeChallenges: Map<string, CachedCodeChallenge> | null = null
 export async function getCodeChallenges (): Promise<Map<string, CachedCodeChallenge>> {
   if (_internalCodeChallenges === null) {
-    _internalCodeChallenges = new Map<string, CachedCodeChallenge>()
+    const codeChallenges = new Map<string, CachedCodeChallenge>()
     const filesWithCodeChallenges = await findFilesWithCodeChallenges(SNIPPET_PATHS)
     for (const fileMatch of filesWithCodeChallenges) {
       for (const codeChallenge of getCodeChallengesFromFile(fileMatch)) {
-        _internalCodeChallenges.set(codeChallenge.challengeKey, {
+        codeChallenges.set(codeChallenge.challengeKey, {
           snippet: codeChallenge.snippet,
           vulnLines: codeChallenge.vulnLines,
           neutralLines: codeChallenge.neutralLines
         })
       }
     }
+    _internalCodeChallenges = codeChallenges
   }
   return _internalCodeChallenges
 }
