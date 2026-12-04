@@ -30,6 +30,12 @@ InferCreationAttributes<Product>
   declare BasketItem?: CreationOptional<BasketItemModel> // Note this is optional since it's only populated when explicitly requested in code
 }
 
+const isString = (value: unknown) => {
+  if (typeof value !== 'string') {
+    throw new Error('must be a string')
+  }
+}
+
 const ProductModelInit = (sequelize: Sequelize) => {
   Product.init(
     {
@@ -38,16 +44,25 @@ const ProductModelInit = (sequelize: Sequelize) => {
         primaryKey: true,
         autoIncrement: true
       },
-      name: DataTypes.STRING,
+      name: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        validate: { isString, notEmpty: true }
+      },
       description: {
         type: DataTypes.STRING,
+        allowNull: false,
+        defaultValue: '',
+        validate: { isString },
         set (description: string) {
-          if (utils.isChallengeEnabled(challenges.restfulXssChallenge)) {
-            challengeUtils.solveIf(challenges.restfulXssChallenge, () => {
-              return description?.includes('<iframe src="javascript:alert(`xss`)">') ?? false
-            })
-          } else {
-            description = security.sanitizeSecure(description)
+          if (typeof description === 'string') {
+            if (utils.isChallengeEnabled(challenges.restfulXssChallenge)) {
+              challengeUtils.solveIf(challenges.restfulXssChallenge, () => {
+                return description.includes('<iframe src="javascript:alert(`xss`)">')
+              })
+            } else {
+              description = security.sanitizeSecure(description)
+            }
           }
           this.setDataValue('description', description)
         }

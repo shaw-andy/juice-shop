@@ -201,6 +201,11 @@ export const toSimpleIpAddress = (ipv6: string) => {
   }
 }
 
+/* i18n throws on null phrases (it treats them as {phrase, locale} objects), so pass through anything that is not a string */
+export const translateIfString = <T>(req: { __: (phrase: string) => string }, phrase: T): T | string => {
+  return typeof phrase === 'string' ? req.__(phrase) : phrase
+}
+
 export const getErrorMessage = (error: unknown) => {
   if (error instanceof Error) return error.message
   return String(error)
