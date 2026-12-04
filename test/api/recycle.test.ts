@@ -8,14 +8,24 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
-import * as security from '../../lib/insecurity'
+import { login } from './helpers/auth'
 
 let app: Express
-const authHeader = { Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' }
+let authHeader: { Authorization: string, 'content-type': string }
+let addressId: number
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+
+  const { token } = await login(app, {
+    email: 'jim@juice-sh.op',
+    password: 'ncc-1701'
+  })
+  authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+
+  const res = await request(app).get('/api/Addresss').set(authHeader)
+  addressId = res.body.data[0].id
 }, { timeout: 60000 })
 
 void describe('/api/Recycles', () => {
@@ -25,7 +35,7 @@ void describe('/api/Recycles', () => {
       .set(authHeader)
       .send({
         quantity: 200,
-        AddressId: '1',
+        AddressId: String(addressId),
         isPickup: true,
         date: '2017-05-31'
       })
@@ -34,6 +44,19 @@ void describe('/api/Recycles', () => {
     assert.equal(typeof res.body.data.id, 'number')
     assert.equal(typeof res.body.data.createdAt, 'string')
     assert.equal(typeof res.body.data.updatedAt, 'string')
+  })
+
+  void it('POST new recycle is forbidden via public API', async () => {
+    const res = await request(app)
+      .post('/api/Recycles')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        quantity: 200,
+        AddressId: String(addressId),
+        isPickup: true,
+        date: '2017-05-31'
+      })
+    assert.equal(res.status, 401)
   })
 
   void it('Will prevent GET all recycles from this endpoint', async () => {
@@ -51,7 +74,7 @@ void describe('/api/Recycles', () => {
       .set(authHeader)
       .send({
         quantity: 100,
-        AddressId: '1',
+        AddressId: String(addressId),
         isPickup: false,
         date: '2017-06-01'
       })
