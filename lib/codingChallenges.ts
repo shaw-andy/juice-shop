@@ -3,6 +3,8 @@ import path from 'node:path'
 import logger from './logger'
 
 export const SNIPPET_PATHS = Object.freeze(['./server.ts', './routes', './lib', './data', './data/static/web3-snippets', './frontend/src/app', './models', './infrastructure'])
+const SNIPPET_FILE_EXTENSIONS = new Set(['.ts', '.sol', '.tf', '.yml'])
+const MAX_SNIPPET_FILE_BYTES = 256 * 1024
 
 interface FileMatch {
   path: string
@@ -13,6 +15,34 @@ interface CachedCodeChallenge {
   snippet: string
   vulnLines: number[]
   neutralLines: number[]
+}
+
+// Size and type are checked on the opened handle and the read itself is capped,
+// so a file that is swapped or grows after the directory walk is never loaded whole.
+async function readSnippetSourceFile (filePath: string): Promise<string | null> {
+  if (!SNIPPET_FILE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+    return null
+  }
+  const handle = await fs.open(filePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
+  try {
+    const stats = await handle.stat()
+    if (!stats.isFile() || stats.size > MAX_SNIPPET_FILE_BYTES) {
+      return null
+    }
+    const buffer = Buffer.alloc(MAX_SNIPPET_FILE_BYTES + 1)
+    let bytesRead = 0
+    while (bytesRead < buffer.length) {
+      const result = await handle.read(buffer, bytesRead, buffer.length - bytesRead, bytesRead)
+      if (result.bytesRead === 0) break
+      bytesRead += result.bytesRead
+    }
+    if (bytesRead > MAX_SNIPPET_FILE_BYTES) {
+      return null
+    }
+    return buffer.toString('utf8', 0, bytesRead)
+  } finally {
+    await handle.close()
+  }
 }
 
 export const findFilesWithCodeChallenges = async (paths: readonly string[]): Promise<FileMatch[]> => {
@@ -26,7 +56,8 @@ export const findFilesWithCodeChallenges = async (paths: readonly string[]): Pro
         )
         matches.push(...moreMatches)
       } else {
-        const code = await fs.readFile(currPath, 'utf8')
+        const code = await readSnippetSourceFile(currPath)
+        if (code === null) continue
         if (
           // strings are split so that it doesn't find itself...
           code.includes('// vuln-code' + '-snippet start') ||
