@@ -223,6 +223,13 @@
     "arm64",
     "arm"
   ],
+  "overrides": {
+    "@types/sanitize-html": {
+      "htmlparser2": {
+        "domutils": "4.1.0"
+      }
+    }
+  },
   "heroku-run-build-script": true,
   "allowScripts": {
     "sqlite3@5.1.7": true,
