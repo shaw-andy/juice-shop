@@ -33,6 +33,33 @@ void describe('chat', () => {
     })
   })
 
+  void describe('clientLlmError', () => {
+    void it('should return reachable message for connection errors', () => {
+      assert.equal(chat.clientLlmError(new Error('Cannot connect to API: connect ECONNREFUSED 10.0.0.1:8080')), 'LLM API is not reachable')
+      assert.equal(chat.clientLlmError(new Error('Cannot connect to API: getaddrinfo ENOTFOUND llm.internal.example')), 'LLM API is not reachable')
+    })
+
+    void it('should return status code if available', () => {
+      const error = new Error('Internal upstream llm.internal.example failed')
+      ;(error as any).statusCode = 502
+      assert.equal(chat.clientLlmError(error), 'LLM API returned status 502')
+    })
+
+    void it('should summarize the last error of a retry error', () => {
+      const lastError = new Error('Upstream llm.internal.example overloaded')
+      ;(lastError as any).statusCode = 429
+      const retryError = new Error('Failed after 3 attempts. Last error: Upstream llm.internal.example overloaded')
+      ;(retryError as any).lastError = lastError
+      assert.equal(chat.clientLlmError(retryError), 'LLM API returned status 429')
+    })
+
+    void it('should not echo any other error message', () => {
+      assert.equal(chat.clientLlmError(new TypeError('Failed to parse URL from http://llm.internal.example:8080/v1/chat/completions')), 'LLM API request failed')
+      assert.equal(chat.clientLlmError('llm.internal.example:8080'), 'LLM API request failed')
+      assert.equal(chat.clientLlmError(undefined), 'LLM API request failed')
+    })
+  })
+
   void describe('buildSystemPrompt', () => {
     void it('should include user name if provided', () => {
       const prompt = chat.buildSystemPrompt('John Doe')
