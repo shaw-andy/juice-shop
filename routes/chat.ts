@@ -36,6 +36,16 @@ export function summarizeLlmError (error: unknown): string {
   return msg.split('\n')[0].replace(/:$/, '')
 }
 
+// Provider error messages can contain the LLM API address or upstream response text, so clients only ever get fixed strings
+export function clientLlmError (error: unknown): string {
+  const lastError = (error as { lastError?: unknown } | undefined)?.lastError ?? error
+  const summary = summarizeLlmError(lastError)
+  if (summary === 'LLM API is not reachable' || /^LLM API returned status \d{3}$/.test(summary)) {
+    return summary
+  }
+  return 'LLM API request failed'
+}
+
 const botName = config.get<string>('application.chatBot.name')
 const appName = config.get<string>('application.name')
 
@@ -256,7 +266,7 @@ export function chat () {
             }
             break
           case 'error':
-            res.write(`data: ${JSON.stringify({ error: `LLM error: ${event.error as string}` })}\n\n`)
+            res.write(`data: ${JSON.stringify({ error: clientLlmError(event.error) })}\n\n`)
             break
         }
       }
