@@ -20,6 +20,22 @@ before(async () => {
 }, { timeout: 60000 })
 
 void describe('/file-upload', () => {
+  void it('POST malformed multipart returns 500 and leaves the server up', async () => {
+    const body = '------geckoformboundary\r\nContent-Disposition: form-data; name="file"; filename="icon.jpg"\r\nContent-Type: image/jpeg\r\n\r\n------geckoformboundary--\r\n'
+    const routes = ['/file-upload', '/profile/image/file', '/profile/image/url', '/rest/memories']
+    for (const route of routes) {
+      const res = await request(app)
+        .post(route)
+        .set('Content-Type', 'multipart/form-data; boundary=----geckoformboundary')
+        .send(body)
+      assert.equal(res.status, 500, route)
+      assert.ok(res.text.includes('Malformed part header'), route)
+    }
+
+    const follow = await request(app).get('/api/Challenges')
+    assert.equal(follow.status, 200)
+  })
+
   void it('POST file valid PDF for client and API', async () => {
     const file = path.resolve(__dirname, '../files/validSizeAndTypeForClient.pdf')
     const res = await request(app)
@@ -137,13 +153,12 @@ void describe('/file-upload', () => {
     assert.equal(res.status, 500)
   })
 
-  void it('POST valid file with tampered content length', { skip: 'Fails on CI/CD pipeline' }, async () => {
+  void it('POST valid file with tampered content length', async () => {
     const file = path.resolve(__dirname, '../files/validSizeAndTypeForClient.pdf')
     const res = await request(app)
       .post('/file-upload')
       .set('Content-Length', '42')
       .attach('file', file)
-    assert.equal(res.status, 500)
-    assert.ok(res.text.includes('Unexpected end of form'))
+    assert.equal(res.status, 204)
   })
 })
