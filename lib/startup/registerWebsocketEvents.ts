@@ -36,19 +36,39 @@ const registerWebsocketEvents = (server: any) => {
       }
     })
 
-    socket.on('verifyLocalXssChallenge', (data: any) => {
-      challengeUtils.solveIf(challenges.localXssChallenge, () => { return data?.includes('<iframe src="javascript:alert(`xss`)">') ?? false })
-      challengeUtils.solveIf(challenges.xssBonusChallenge, () => { return data?.includes(config.get('challenges.xssBonusPayload')) ?? false })
+    socket.on('verifyLocalXssChallenge', (data: unknown) => {
+      checkLocalXssChallenge(data)
     })
 
-    socket.on('verifySvgInjectionChallenge', (data: any) => {
-      challengeUtils.solveIf(challenges.svgInjectionChallenge, () => { return data?.match(/.*\.\.\/\.\.\/\.\.[\w/-]*?\/redirect\?to=https?:\/\/cataas.com\/cat.*/) && security.isRedirectAllowed(data) })
+    socket.on('verifySvgInjectionChallenge', (data: unknown) => {
+      checkSvgInjectionChallenge(data)
     })
 
     socket.on('verifyCloseNotificationsChallenge', (data: any) => {
       challengeUtils.solveIf(challenges.closeNotificationsChallenge, () => { return Array.isArray(data) && data.length > 1 })
     })
   })
+}
+
+export function matchesLocalXssPayload (data: unknown) {
+  return typeof data === 'string' && data.includes('<iframe src="javascript:alert(`xss`)">')
+}
+
+export function matchesXssBonusPayload (data: unknown) {
+  return typeof data === 'string' && data.includes(config.get('challenges.xssBonusPayload'))
+}
+
+export function matchesSvgInjectionPayload (data: unknown) {
+  return typeof data === 'string' && data.match(/.*\.\.\/\.\.\/\.\.[\w/-]*?\/redirect\?to=https?:\/\/cataas.com\/cat.*/) != null && security.isRedirectAllowed(data)
+}
+
+export function checkLocalXssChallenge (data: unknown) {
+  challengeUtils.solveIf(challenges.localXssChallenge, () => { return matchesLocalXssPayload(data) })
+  challengeUtils.solveIf(challenges.xssBonusChallenge, () => { return matchesXssBonusPayload(data) })
+}
+
+export function checkSvgInjectionChallenge (data: unknown) {
+  challengeUtils.solveIf(challenges.svgInjectionChallenge, () => { return matchesSvgInjectionPayload(data) })
 }
 
 export default registerWebsocketEvents
