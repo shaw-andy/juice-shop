@@ -148,6 +148,12 @@ describe('PurchaseBasketComponent', () => {
         expect(component.dataSource[1].BasketItem.quantity).toBe(2)
     })
 
+    it('should round the item total to cents', () => {
+        basketService.find.mockReturnValue(of({ Products: [{ name: 'Product1', price: 4.99, deluxePrice: 4.99, BasketItem: { quantity: 2 } }, { name: 'Product2', price: 1.99, deluxePrice: 1.99, BasketItem: { quantity: 2 } }, { name: 'Product3', price: 1.99, deluxePrice: 1.99, BasketItem: { quantity: 1 } }] }))
+        component.load()
+        expect(component.itemTotal).toBe(15.95)
+    })
+
     it('should have price equal to deluxePrice for deluxe users', () => {
         deluxeGuard.isDeluxe.mockReturnValue(true)
         basketService.find.mockReturnValue(of({ Products: [{ name: 'Product1', price: 2, deluxePrice: 1, BasketItem: { quantity: 1 } }] }))

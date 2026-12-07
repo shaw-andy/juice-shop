@@ -84,13 +84,18 @@ export class PurchaseBasketComponent implements OnInit {
         }
         this.dataSource = basket.Products
 
-        this.itemTotal = basket.Products.reduce((itemTotal, product) => itemTotal + product.price * product.BasketItem.quantity, 0)
+        this.itemTotal = this.calculateItemTotal(basket.Products)
 
         this.bonus = basket.Products.reduce((bonusPoints, product) => bonusPoints + Math.round(product.price / 10) * product.BasketItem.quantity, 0)
         this.sendToParent(this.dataSource.length)
       },
       error: (err) => { console.log(err) }
     })
+  }
+
+  private calculateItemTotal (products: any[]) {
+    const itemTotal = products.reduce((total, product) => total + product.price * product.BasketItem.quantity, 0)
+    return Math.round(itemTotal * 100) / 100
   }
 
   private loadGuestBasket () {
@@ -126,7 +131,7 @@ export class PurchaseBasketComponent implements OnInit {
             }
           })
 
-        this.itemTotal = this.dataSource.reduce((itemTotal, product) => itemTotal + product.price * product.BasketItem.quantity, 0)
+        this.itemTotal = this.calculateItemTotal(this.dataSource)
         this.bonus = this.dataSource.reduce((bonusPoints, product) => bonusPoints + Math.round(product.price / 10) * product.BasketItem.quantity, 0)
         this.sendToParent(this.dataSource.length)
       },
