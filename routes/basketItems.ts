@@ -44,10 +44,15 @@ export function addBasketItem () {
       }
       challengeUtils.solveIf(challenges.basketManipulateChallenge, () => { return user && basketItem.BasketId && basketItem.BasketId !== 'undefined' && user.bid != basketItem.BasketId }) // eslint-disable-line eqeqeq
 
-      const basketItemInstance = BasketItemModel.build(basketItem)
       try {
-        const addedBasketItem = await basketItemInstance.save()
-        res.json({ status: 'success', data: addedBasketItem })
+        const existingBasketItem = await findBasketItem(basketItem.BasketId, basketItem.ProductId)
+        if (existingBasketItem != null) {
+          existingBasketItem.quantity += Number(basketItem.quantity)
+          res.json({ status: 'success', data: await existingBasketItem.save() })
+        } else {
+          const addedBasketItem = await BasketItemModel.build(basketItem).save()
+          res.json({ status: 'success', data: addedBasketItem })
+        }
       } catch (error) {
         next(error)
       }
@@ -56,10 +61,14 @@ export function addBasketItem () {
 }
 
 export function quantityCheckBeforeBasketItemAddition () {
-  return (req: Request, res: Response, next: NextFunction) => {
-    void quantityCheck(req, res, next, req.body.ProductId, req.body.quantity).catch((error: Error) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existingBasketItem = await findBasketItem(req.body.BasketId, req.body.ProductId)
+      const combinedQuantity = Number(req.body.quantity) + (existingBasketItem?.quantity ?? 0)
+      await quantityCheck(req, res, next, req.body.ProductId, combinedQuantity)
+    } catch (error) {
       next(error)
-    })
+    }
   }
 }
 export function quantityCheckBeforeBasketItemUpdate () {
@@ -72,7 +81,7 @@ export function quantityCheckBeforeBasketItemUpdate () {
         if (item == null) {
           throw new Error('No such item found!')
         }
-        void quantityCheck(req, res, next, item.ProductId, req.body.quantity)
+        await quantityCheck(req, res, next, item.ProductId, req.body.quantity)
       } else {
         next()
       }
@@ -80,6 +89,13 @@ export function quantityCheckBeforeBasketItemUpdate () {
       next(error)
     }
   }
+}
+
+async function findBasketItem (basketId: any, productId: any) {
+  if (basketId == null || basketId === 'undefined' || productId == null) {
+    return null
+  }
+  return await BasketItemModel.findOne({ where: { BasketId: basketId, ProductId: productId } })
 }
 
 async function quantityCheck (req: Request, res: Response, next: NextFunction, id: number, quantity: number) {
