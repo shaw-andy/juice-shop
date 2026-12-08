@@ -114,6 +114,7 @@ export class ChatConversationComponent implements OnInit {
   async sendMessage (content: string) {
     if (!content || this.isLoading()) return
 
+    const sessionToken = localStorage.getItem('token')
     this.messages.update(prev => [...prev, { role: 'user', content }])
     this.messageInput.set('')
     this.isLoading.set(true)
@@ -167,6 +168,8 @@ export class ChatConversationComponent implements OnInit {
     }
     this.isLoading.set(false)
     this.chatInput()?.focus()
+    // A sign-out or account erasure during the stream already wiped stored transcripts; saving now would restore them.
+    if (localStorage.getItem('token') !== sessionToken) return
     this.persistConversation()
   }
 }

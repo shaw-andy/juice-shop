@@ -4,6 +4,7 @@
  */
 
 import { CookieService } from 'ngy-cookie'
+import { ConversationStorageService } from '../Services/conversation-storage.service'
 import { WindowRefService } from '../Services/window-ref.service'
 import { ActivatedRoute, Router, RouterLink } from '@angular/router'
 import { Component, NgZone, type OnInit, inject, ChangeDetectionStrategy } from '@angular/core'
@@ -43,6 +44,7 @@ export class LoginComponent implements OnInit {
   private readonly userService = inject(UserService)
   private readonly windowRefService = inject(WindowRefService)
   private readonly cookieService = inject(CookieService)
+  private readonly conversationStorage = inject(ConversationStorageService)
   private readonly router = inject(Router)
   private readonly route = inject(ActivatedRoute)
   private readonly basketService = inject(BasketService)
@@ -124,6 +126,7 @@ export class LoginComponent implements OnInit {
         }
         localStorage.removeItem('token')
         this.cookieService.remove('token')
+        this.conversationStorage.deleteAll()
         sessionStorage.removeItem('bid')
         this.error = error
         this.userService.isLoggedIn.next(false)

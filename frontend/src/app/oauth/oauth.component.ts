@@ -6,6 +6,7 @@
 import { ActivatedRoute, Router } from '@angular/router'
 import { UserService } from '../Services/user.service'
 import { CookieService } from 'ngy-cookie'
+import { ConversationStorageService } from '../Services/conversation-storage.service'
 import { Component, NgZone, type OnInit, inject, ChangeDetectionStrategy } from '@angular/core'
 import { TranslateModule } from '@ngx-translate/core'
 import { MatCardModule } from '@angular/material/card'
@@ -19,6 +20,7 @@ import { MatCardModule } from '@angular/material/card'
 })
 export class OAuthComponent implements OnInit {
   private readonly cookieService = inject(CookieService)
+  private readonly conversationStorage = inject(ConversationStorageService)
   private readonly userService = inject(UserService)
   private readonly router = inject(Router)
   private readonly route = inject(ActivatedRoute)
@@ -65,6 +67,7 @@ export class OAuthComponent implements OnInit {
     console.log(error)
     this.cookieService.remove('token')
     localStorage.removeItem('token')
+    this.conversationStorage.deleteAll()
     sessionStorage.removeItem('bid')
   }
 
