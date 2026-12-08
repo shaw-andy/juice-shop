@@ -21,6 +21,7 @@ import { ActivatedRoute } from '@angular/router'
 import { MatTooltipModule } from '@angular/material/tooltip'
 import { of, throwError } from 'rxjs'
 import { UserService } from '../Services/user.service'
+import { ConversationStorageService } from '../Services/conversation-storage.service'
 import { CookieModule } from 'ngy-cookie'
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
 
@@ -104,5 +105,28 @@ describe('OAuthComponent', () => {
         component.login({ email: '' })
         expect(localStorage.getItem('token')).toBeNull()
         expect(sessionStorage.getItem('bid')).toBeNull()
+    })
+
+    it('removes chatbot transcripts when an OAuth session is invalidated', () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const storage = new ConversationStorageService()
+        storage.save({
+            id: '1234567890_abcdefgh',
+            title: 'Where is my order?',
+            messages: [
+                { role: 'user', content: 'Where is my order?' },
+                { role: 'assistant', content: 'Order c0de-transcript000001 includes TranscriptOnlyCrate totaling 19.41.' }
+            ],
+            createdAt: 1,
+            updatedAt: 2
+        })
+        localStorage.setItem('token', 'customer-session')
+        sessionStorage.setItem('bid', '9')
+
+        component.invalidateSession(new Error('oauth failed'))
+
+        expect(localStorage.getItem('token')).toBeNull()
+        expect(sessionStorage.getItem('bid')).toBeNull()
+        expect(storage.getAll()).toEqual([])
     })
 })

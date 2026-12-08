@@ -39,6 +39,7 @@ import { MatSearchBarComponent } from '../mat-search-bar/mat-search-bar.componen
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
 import { LanguagesService } from '../Services/languages.service'
 import { BasketService } from '../Services/basket.service'
+import { ConversationStorageService } from '../Services/conversation-storage.service'
 import { WindowRefService } from '../Services/window-ref.service'
 import { Subject } from 'rxjs'
 import { environment } from '../../environments/environment'
@@ -332,6 +333,28 @@ describe('NavbarComponent', () => {
         component.logout()
         await fixture.whenStable()
         expect(location.path()).toBe('/')
+    })
+
+    it('removes chatbot transcripts from local storage on logout', () => {
+        const storage = new ConversationStorageService()
+        storage.save({
+            id: '1234567890_abcdefgh',
+            title: 'Where is my order?',
+            messages: [
+                { role: 'user', content: 'Where is my order?' },
+                { role: 'assistant', content: 'Order c0de-transcript000001 includes TranscriptOnlyCrate totaling 19.41.' }
+            ],
+            createdAt: 1,
+            updatedAt: 2
+        })
+        localStorage.setItem('token', 'customer-session')
+        sessionStorage.setItem('bid', '9')
+
+        component.logout()
+
+        expect(localStorage.getItem('token')).toBeNull()
+        expect(sessionStorage.getItem('bid')).toBeNull()
+        expect(storage.getAll()).toEqual([])
     })
 
     it('should set selected a language', () => {
