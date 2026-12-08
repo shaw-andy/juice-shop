@@ -10,6 +10,7 @@ import { UserService } from '../Services/user.service'
 import { AdministrationService } from '../Services/administration.service'
 import { ConfigurationService } from '../Services/configuration.service'
 import { CookieService } from 'ngy-cookie'
+import { ConversationStorageService } from '../Services/conversation-storage.service'
 import { TranslateService, TranslateModule } from '@ngx-translate/core'
 import { Router, RouterLink } from '@angular/router'
 import { SocketIoService } from '../Services/socket-io.service'
@@ -91,6 +92,7 @@ export class NavbarComponent implements OnInit {
   private readonly userService = inject(UserService)
   private readonly ngZone = inject(NgZone)
   private readonly cookieService = inject(CookieService)
+  private readonly conversationStorage = inject(ConversationStorageService)
   private readonly router = inject(Router)
   private readonly translate = inject(TranslateService)
   private readonly io = inject(SocketIoService)
@@ -242,6 +244,7 @@ export class NavbarComponent implements OnInit {
     this.userService.saveLastLoginIp().subscribe({ next: () => { this.noop() }, error: (err) => { console.log(err) } })
     localStorage.removeItem('token')
     this.cookieService.remove('token')
+    this.conversationStorage.deleteAll()
     sessionStorage.removeItem('bid')
     sessionStorage.removeItem('itemTotal')
     sessionStorage.removeItem('guestBasket')

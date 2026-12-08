@@ -7,6 +7,7 @@ import { TranslateService, TranslateModule } from '@ngx-translate/core'
 import { ChallengeService } from '../Services/challenge.service'
 import { ChangeDetectorRef, Component, NgZone, type OnInit, inject, ChangeDetectionStrategy } from '@angular/core'
 import { CookieService } from 'ngy-cookie'
+import { ConversationStorageService } from '../Services/conversation-storage.service'
 import { SocketIoService } from '../Services/socket-io.service'
 import { MatIconModule } from '@angular/material/icon'
 import { MatButtonModule } from '@angular/material/button'
@@ -29,6 +30,7 @@ export class ServerStartedNotificationComponent implements OnInit {
   private readonly challengeService = inject(ChallengeService)
   private readonly translate = inject(TranslateService)
   private readonly cookieService = inject(CookieService)
+  private readonly conversationStorage = inject(ConversationStorageService)
   private readonly ref = inject(ChangeDetectorRef)
   private readonly io = inject(SocketIoService)
 
@@ -100,6 +102,7 @@ export class ServerStartedNotificationComponent implements OnInit {
     sessionStorage.removeItem('bid')
     sessionStorage.removeItem('itemTotal')
     localStorage.removeItem('token')
+    this.conversationStorage.deleteAll()
     localStorage.removeItem('displayedDifficulties')
     localStorage.removeItem('showSolvedChallenges')
     localStorage.removeItem('showDisabledChallenges')
