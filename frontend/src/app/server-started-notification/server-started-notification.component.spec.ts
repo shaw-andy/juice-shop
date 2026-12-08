@@ -12,6 +12,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing'
 
 import { ServerStartedNotificationComponent } from './server-started-notification.component'
 import { ChallengeService } from '../Services/challenge.service'
+import { ConversationStorageService } from '../Services/conversation-storage.service'
 import { SocketIoService } from '../Services/socket-io.service'
 import { of, throwError } from 'rxjs'
 import { EventEmitter } from '@angular/core'
@@ -174,5 +175,28 @@ describe('ServerStartedNotificationComponent', () => {
         component.clearProgress()
         expect(cookieService.get('continueCode')).toBeUndefined()
         expect(component.hackingProgress.cleared).toBe(true)
+    })
+
+    it('removes chatbot transcripts when progress and the session are cleared', () => {
+        const storage = new ConversationStorageService()
+        storage.save({
+            id: '1234567890_abcdefgh',
+            title: 'Where is my order?',
+            messages: [
+                { role: 'user', content: 'Where is my order?' },
+                { role: 'assistant', content: 'Order c0de-transcript000001 includes TranscriptOnlyCrate totaling 19.41.' }
+            ],
+            createdAt: 1,
+            updatedAt: 2
+        })
+        localStorage.setItem('token', 'customer-session')
+        sessionStorage.setItem('bid', '9')
+
+        component.clearProgress()
+
+        expect(localStorage.getItem('token')).toBeNull()
+        expect(sessionStorage.getItem('bid')).toBeNull()
+        expect(component.hackingProgress.cleared).toBe(true)
+        expect(storage.getAll()).toEqual([])
     })
 })

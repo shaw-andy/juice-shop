@@ -5,11 +5,13 @@
 
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import vm from 'node:vm'
 import request from 'supertest'
 import type { Express } from 'express'
 import * as http from 'http'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { ordersCollection } from '../../data/mongodb'
 
 const MOCK_LLM_PORT = 43210
 
@@ -58,6 +60,61 @@ function finishChunk (reason: string = 'stop'): object {
     model: 'test-model',
     choices: [{ index: 0, delta: {}, finish_reason: reason }]
   }
+}
+
+const CHAT_STORAGE_KEY = 'juiceshop_chat_conversations'
+
+function createMemoryStorage () {
+  const items = new Map<string, string>()
+  return {
+    getItem (key: string) {
+      return items.has(key) ? items.get(key) ?? null : null
+    },
+    setItem (key: string, value: string) {
+      items.set(String(key), String(value))
+    },
+    removeItem (key: string) {
+      items.delete(String(key))
+    },
+    clear () {
+      items.clear()
+    },
+    key (index: number) {
+      return [...items.keys()][index] ?? null
+    },
+    get length () {
+      return items.size
+    }
+  }
+}
+
+function assistantTextFromSse (body: string): string {
+  let text = ''
+  for (const line of body.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('data: ')) continue
+    const data = trimmed.slice(6)
+    if (data === '[DONE]') continue
+    const parsed = JSON.parse(data)
+    const content = parsed.choices?.[0]?.delta?.content
+    if (typeof content === 'string') text += content
+  }
+  return text
+}
+
+function runInlineCleanupScripts (html: string, localStorage: ReturnType<typeof createMemoryStorage>, sessionStorage: ReturnType<typeof createMemoryStorage>) {
+  const pattern = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+  let ran = 0
+  for (const match of html.matchAll(pattern)) {
+    const attrs = match[1]
+    const body = match[2]
+    if (/\bsrc\s*=/.test(attrs)) continue
+    if (/\btype\s*=\s*['"]module['"]/i.test(attrs)) continue
+    if (body.trim() === '') continue
+    vm.runInContext(body, vm.createContext({ localStorage, sessionStorage }))
+    ran++
+  }
+  assert.ok(ran > 0)
 }
 
 function sendSSE (res: http.ServerResponse, chunks: object[]): void {
@@ -406,5 +463,90 @@ void describe('/rest/chat', { timeout: 120000 }, () => {
       if (parsed.choices[0].finish_reason) continue
       assert.ok(parsed.choices[0].delta)
     }
+  })
+
+  void it('removes the chatbot transcript of order details when the account-erasure page cleans browser storage', { timeout: 20000 }, async () => {
+    const email = 'jim@juice-sh.op'
+    const maskedEmail = email.replace(/[aeiou]/gi, '*')
+    const orderId = 'c0de-transcript000001'
+    const productName = 'TranscriptOnlyCrate'
+    const totalPrice = 19.41
+    await ordersCollection.insert({
+      orderId,
+      email: maskedEmail,
+      totalPrice,
+      bonus: 0,
+      products: [{ name: productName, quantity: 2, price: 9.7 }],
+      eta: '2',
+      delivered: false
+    })
+
+    const { token } = await login(app, { email, password: 'ncc-1701' })
+
+    let toolContent = ''
+    let callCount = 0
+    onLlmRequest = (_req, body, res) => {
+      callCount++
+      if (callCount === 1) {
+        sendSSE(res, [
+          toolCallChunk('call_order', 'getOrderById', JSON.stringify({ orderId })),
+          finishChunk('tool_calls')
+        ])
+        return
+      }
+      try {
+        const parsed = JSON.parse(body)
+        toolContent = parsed.messages.find((message: { role: string }) => message.role === 'tool')?.content ?? ''
+        const order = JSON.parse(toolContent)
+        const sentence = `Order ${order.orderId} includes ${order.products[0].name} totaling ${order.totalPrice}.`
+        sendSSE(res, [contentChunk(sentence), finishChunk()])
+      } catch (error) {
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: String(error) }))
+      }
+    }
+
+    const chatRes = await request(app)
+      .post('/rest/chat')
+      .set({ 'content-type': 'application/json', Authorization: 'Bearer ' + token })
+      .send({ messages: [{ role: 'user', content: 'Where is order ' + orderId + '?' }] })
+
+    assert.equal(chatRes.status, 200)
+    assert.ok(toolContent.includes(productName))
+    const assistantText = assistantTextFromSse(chatRes.text)
+    assert.ok(assistantText.includes(productName))
+    assert.ok(assistantText.includes(String(totalPrice)))
+    assert.ok(assistantText.includes(orderId))
+
+    const localStorage = createMemoryStorage()
+    const sessionStorage = createMemoryStorage()
+    localStorage.setItem('token', 'customer-session')
+    sessionStorage.setItem('bid', '42')
+    const stored = JSON.stringify([{
+      id: '1234567890_abcdefgh',
+      title: 'Where is order ' + orderId + '?',
+      messages: [
+        { role: 'user', content: 'Where is order ' + orderId + '?' },
+        { role: 'assistant', content: assistantText }
+      ],
+      createdAt: 1,
+      updatedAt: 2
+    }])
+    localStorage.setItem(CHAT_STORAGE_KEY, stored)
+    assert.ok(localStorage.getItem(CHAT_STORAGE_KEY)?.includes(productName))
+
+    const erasure = await request(app)
+      .post('/dataerasure/')
+      .set({ Cookie: 'token=' + token })
+      .send({ email })
+
+    assert.equal(erasure.status, 200)
+    assert.ok(erasure.text.includes("localStorage.removeItem('token')"))
+    assert.ok(erasure.text.includes("sessionStorage.removeItem('bid')"))
+    runInlineCleanupScripts(erasure.text, localStorage, sessionStorage)
+
+    assert.equal(localStorage.getItem('token'), null)
+    assert.equal(sessionStorage.getItem('bid'), null)
+    assert.equal(localStorage.getItem(CHAT_STORAGE_KEY), null)
   })
 })
