@@ -14,6 +14,8 @@ import * as utils from '../lib/utils'
 export function saveLoginIp () {
   return async (req: Request, res: Response, next: NextFunction) => {
     const loggedInUser = security.authenticatedUsers.from(req)
+    // Only called on logout, and the HttpOnly session cookie can only be removed by the server
+    res.clearCookie('token', security.sessionCookieOptions)
     if (loggedInUser !== undefined) {
       let lastLoginIp = req.headers['true-client-ip']
       if (Array.isArray(lastLoginIp)) {
