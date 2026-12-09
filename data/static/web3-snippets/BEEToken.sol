@@ -16,6 +16,9 @@ contract BeeToken is IERC20 {
 
     mapping(address => uint256) private _balances;
     mapping(address => mapping(address => uint256)) private _allowances;
+    // Set by any non-zero grant and cleared only by approve(0), so approve can never
+    // overwrite an allowance the spender may already have spent part or all of.
+    mapping(address => mapping(address => bool)) private _allowanceGranted;
 
     uint256 private _totalSupply;
     address private _owner;
@@ -50,6 +53,12 @@ contract BeeToken is IERC20 {
     }
 
     function approve(address spender, uint256 amount) external override returns (bool) {
+        if (amount == 0) {
+            _allowanceGranted[msg.sender][spender] = false;
+        } else {
+            require(!_allowanceGranted[msg.sender][spender], "BeeToken: reset allowance with approve(0) or use increaseAllowance/decreaseAllowance");
+            _allowanceGranted[msg.sender][spender] = true;
+        }
         _approve(msg.sender, spender, amount);
         return true;
     }
@@ -61,7 +70,11 @@ contract BeeToken is IERC20 {
     }
 
     function increaseAllowance(address spender, uint256 addedValue) external returns (bool) {
-        _approve(msg.sender, spender, _allowances[msg.sender][spender].add(addedValue));
+        uint256 newAllowance = _allowances[msg.sender][spender].add(addedValue);
+        if (newAllowance > 0) {
+            _allowanceGranted[msg.sender][spender] = true;
+        }
+        _approve(msg.sender, spender, newAllowance);
         return true;
     }
 

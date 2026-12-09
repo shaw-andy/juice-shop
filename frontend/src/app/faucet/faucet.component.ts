@@ -262,12 +262,17 @@ export class FaucetComponent implements OnInit {
         BeeTokenABI,
         signer
       )
-      const approvalTx = await BeeTokenContract.approve(
-        nftAddress,
-        amountToApprove
+      const currentAllowance = await BeeTokenContract.allowance(
+        await signer.getAddress(),
+        nftAddress
       )
-
-      await approvalTx.wait()
+      if (currentAllowance.lt(amountToApprove)) {
+        const approvalTx = await BeeTokenContract.increaseAllowance(
+          nftAddress,
+          amountToApprove.sub(currentAllowance)
+        )
+        await approvalTx.wait()
+      }
       this.translateService.get('NFT_MINT_TEXT_CONFIRM').subscribe((translatedString: string) => {
         this.nftMintText = translatedString
       })
