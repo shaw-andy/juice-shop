@@ -16,7 +16,7 @@ void describe('saveLoginIp', () => {
 
   beforeEach(() => {
     req = { headers: {}, socket: { remoteAddress: '127.0.0.1' } }
-    res = { json: mock.fn(), sendStatus: mock.fn() }
+    res = { json: mock.fn(), sendStatus: mock.fn(), clearCookie: mock.fn() }
     next = mock.fn()
   })
 
@@ -27,6 +27,15 @@ void describe('saveLoginIp', () => {
 
     assert.equal(res.sendStatus.mock.calls.length, 1)
     assert.equal(res.sendStatus.mock.calls[0].arguments[0], 401)
+  })
+
+  void it('should clear the session cookie with its protected attributes', async () => {
+    mock.method(security.authenticatedUsers, 'from', () => undefined)
+
+    await saveLoginIp()(req, res, next)
+
+    assert.equal(res.clearCookie.mock.calls.length, 1)
+    assert.deepEqual(res.clearCookie.mock.calls[0].arguments, ['token', { secure: true, httpOnly: true, sameSite: 'lax' }])
   })
 
   void it('should use the first element if true-client-ip header is an array', async () => {

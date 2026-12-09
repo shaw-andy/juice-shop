@@ -5,7 +5,7 @@
 
 import fs from 'node:fs'
 import crypto from 'node:crypto'
-import { type Request, type Response, type NextFunction } from 'express'
+import { type CookieOptions, type Request, type Response, type NextFunction } from 'express'
 import { type UserModel } from '@juice-shop/models/user'
 import expressJwt from 'express-jwt'
 import jwt from 'jsonwebtoken'
@@ -183,15 +183,26 @@ export const appendUserId = () => {
   }
 }
 
+export const sessionCookieOptions: CookieOptions = { secure: true, httpOnly: true, sameSite: 'lax' }
+
+export const setSessionCookie = (res: Response, token: string) => {
+  res.cookie('token', token, sessionCookieOptions)
+}
+
 export const updateAuthenticatedUsers = () => (req: Request, res: Response, next: NextFunction) => {
-  const token = req.cookies.token || utils.jwtFrom(req)
+  const bearerToken = utils.jwtFrom(req)
+  const token = req.cookies.token || bearerToken
   if (token && authenticatedUsers.get(token) === undefined) {
     jwt.verify(token, publicKey, (err: Error | null, decoded: any) => {
       if (err === null && decoded?.data !== undefined) {
         authenticatedUsers.put(token, decoded)
-        res.cookie('token', token)
+        setSessionCookie(res, token)
       }
     })
+  }
+  // The HttpOnly cookie cannot be replaced by the frontend, so it follows the token the frontend currently sends
+  if (bearerToken && req.cookies.token && bearerToken !== req.cookies.token && authenticatedUsers.get(bearerToken) !== undefined) {
+    setSessionCookie(res, bearerToken)
   }
   next()
 }
