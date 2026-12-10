@@ -164,10 +164,16 @@ describe('ContactComponent', () => {
         expect(console.log).toHaveBeenCalledWith('Error')
     })
 
-    it('should hold the anonymized email of the currently logged in user', () => {
-        userService.whoAmI.mockReturnValue(of({ email: 'xxxx@x.xx' }))
+    it('should hold the username of the currently logged in user', () => {
+        userService.whoAmI.mockReturnValue(of({ username: 'jdoe' }))
         component.ngOnInit()
-        expect(component.authorControl.value).toBe('***x@x.xx')
+        expect(component.authorControl.value).toBe('jdoe')
+    })
+
+    it('should hold anonymous placeholder instead of the email if the logged in user has no username', () => {
+        userService.whoAmI.mockReturnValue(of({ email: 'xxxx@x.xx', username: '' }))
+        component.ngOnInit()
+        expect(component.authorControl.value).toBe('anonymous')
     })
 
     it('should hold anonymous placeholder for email if current user is not logged in', () => {
