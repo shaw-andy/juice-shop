@@ -49,13 +49,13 @@ export class ContactComponent implements OnInit {
   public error: any
 
   ngOnInit (): void {
-    this.userService.whoAmI(['id', 'email']).subscribe({
+    this.userService.whoAmI(['id', 'username']).subscribe({
       next: (data: any) => {
         this.feedback = {}
         this.userIdControl.setValue(data.id)
         this.feedback.UserId = data.id
 
-        this.authorControl.setValue(data.email ? `***${data.email.slice(3)}` : 'anonymous')
+        this.authorControl.setValue(data.username || 'anonymous')
       },
       error: (err) => {
         this.feedback = undefined
