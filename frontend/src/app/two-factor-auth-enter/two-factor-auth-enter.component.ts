@@ -8,7 +8,10 @@ import { UntypedFormControl, UntypedFormGroup, Validators, FormsModule, Reactive
 import { TwoFactorAuthService } from '../Services/two-factor-auth-service'
 import { CookieService } from 'ngy-cookie'
 import { UserService } from '../Services/user.service'
+import { BasketService } from '../Services/basket.service'
 import { Router } from '@angular/router'
+import { of } from 'rxjs'
+import { catchError } from 'rxjs/operators'
 import { library } from '@fortawesome/fontawesome-svg-core'
 import { faUnlockAlt } from '@fortawesome/free-solid-svg-icons'
 import { MatButtonModule } from '@angular/material/button'
@@ -37,6 +40,7 @@ export class TwoFactorAuthEnterComponent {
   private readonly twoFactorAuthService = inject(TwoFactorAuthService)
   private readonly cookieService = inject(CookieService)
   private readonly userService = inject(UserService)
+  private readonly basketService = inject(BasketService)
   private readonly router = inject(Router)
   private readonly ngZone = inject(NgZone)
 
@@ -56,10 +60,7 @@ export class TwoFactorAuthEnterComponent {
         expires.setHours(expires.getHours() + 8)
         this.cookieService.put('token', authentication.token, { expires })
         sessionStorage.setItem('bid', authentication.bid?.toString())
-        /* Use userService to notifiy if user has logged in */
-        /* this.userService.isLoggedIn = true; */
-        this.userService.isLoggedIn.next(true)
-        this.ngZone.run(async () => await this.router.navigate(['/search']))
+        this.mergeGuestBasket(authentication.bid)
       },
       error: (error) => {
         this.errored = true
@@ -69,5 +70,29 @@ export class TwoFactorAuthEnterComponent {
         return error
       }
     })
+  }
+
+  private mergeGuestBasket (basketId?: number) {
+    const finishLogin = () => {
+      this.basketService.updateNumberOfCartItems()
+      this.userService.isLoggedIn.next(true)
+      this.ngZone.run(async () => await this.router.navigate(['/search']))
+    }
+
+    if (basketId == null) {
+      finishLogin()
+      return
+    }
+
+    this.basketService.mergeGuestBasketIntoUserBasket(basketId)
+      .pipe(
+        catchError((err) => {
+          console.log(err)
+          return of(void 0)
+        })
+      )
+      .subscribe(() => {
+        finishLogin()
+      })
   }
 }

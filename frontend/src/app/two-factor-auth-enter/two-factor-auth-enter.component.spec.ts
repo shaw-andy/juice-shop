@@ -33,6 +33,7 @@ import { MatTooltipModule } from '@angular/material/tooltip'
 
 import { of, throwError } from 'rxjs'
 import { TwoFactorAuthService } from '../Services/two-factor-auth-service'
+import { BasketService } from '../Services/basket.service'
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
 
 describe('TwoFactorAuthEnterComponent', () => {
@@ -126,6 +127,29 @@ describe('TwoFactorAuthEnterComponent', () => {
         twoFactorAuthService.verify.mockReturnValue(throwError({ error: 'Error' }))
         component.verify()
         expect(component.errored).toBe(true)
+    })
+
+    it('should merge the guest basket into the account basket after a successful code', () => {
+        const basketService = TestBed.inject(BasketService)
+        const merge = vi.spyOn(basketService, 'mergeGuestBasketIntoUserBasket').mockReturnValue(of(undefined))
+        twoFactorAuthService.verify.mockReturnValue(of({ token: 'TOKEN', bid: 7 }))
+
+        component.verify()
+
+        expect(merge).toHaveBeenCalledWith(7)
+        expect(userService.isLoggedIn.next).toHaveBeenCalledWith(true)
+    })
+
+    it('should still finish login when the guest basket merge fails', () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const basketService = TestBed.inject(BasketService)
+        vi.spyOn(basketService, 'mergeGuestBasketIntoUserBasket').mockReturnValue(throwError(() => new Error('merge failed')))
+        twoFactorAuthService.verify.mockReturnValue(of({ token: 'TOKEN', bid: 7 }))
+
+        component.verify()
+
+        expect(userService.isLoggedIn.next).toHaveBeenCalledWith(true)
+        expect(localStorage.getItem('token')).toBe('TOKEN')
     })
 
 })
