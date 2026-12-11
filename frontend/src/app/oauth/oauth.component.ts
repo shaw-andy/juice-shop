@@ -5,10 +5,13 @@
 
 import { ActivatedRoute, Router } from '@angular/router'
 import { UserService } from '../Services/user.service'
+import { BasketService } from '../Services/basket.service'
 import { CookieService } from 'ngy-cookie'
 import { Component, NgZone, type OnInit, inject, ChangeDetectionStrategy } from '@angular/core'
 import { TranslateModule } from '@ngx-translate/core'
 import { MatCardModule } from '@angular/material/card'
+import { of } from 'rxjs'
+import { catchError } from 'rxjs/operators'
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -20,6 +23,7 @@ import { MatCardModule } from '@angular/material/card'
 export class OAuthComponent implements OnInit {
   private readonly cookieService = inject(CookieService)
   private readonly userService = inject(UserService)
+  private readonly basketService = inject(BasketService)
   private readonly router = inject(Router)
   private readonly route = inject(ActivatedRoute)
   private readonly ngZone = inject(NgZone)
@@ -51,14 +55,37 @@ export class OAuthComponent implements OnInit {
         this.cookieService.put('token', authentication.token, { expires })
         localStorage.setItem('token', authentication.token)
         sessionStorage.setItem('bid', authentication.bid)
-        this.userService.isLoggedIn.next(true)
-        this.ngZone.run(async () => await this.router.navigate(['/']))
+        this.mergeGuestBasket(authentication.bid)
       },
       error: (error) => {
         this.invalidateSession(error)
         this.ngZone.run(async () => await this.router.navigate(['/login']))
       }
     })
+  }
+
+  private mergeGuestBasket (basketId?: number) {
+    const finishLogin = () => {
+      this.basketService.updateNumberOfCartItems()
+      this.userService.isLoggedIn.next(true)
+      this.ngZone.run(async () => await this.router.navigate(['/']))
+    }
+
+    if (basketId == null) {
+      finishLogin()
+      return
+    }
+
+    this.basketService.mergeGuestBasketIntoUserBasket(basketId)
+      .pipe(
+        catchError((err) => {
+          console.log(err)
+          return of(void 0)
+        })
+      )
+      .subscribe(() => {
+        finishLogin()
+      })
   }
 
   invalidateSession (error: Error) {

@@ -21,6 +21,7 @@ import { ActivatedRoute } from '@angular/router'
 import { MatTooltipModule } from '@angular/material/tooltip'
 import { of, throwError } from 'rxjs'
 import { UserService } from '../Services/user.service'
+import { BasketService } from '../Services/basket.service'
 import { CookieModule } from 'ngy-cookie'
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
 
@@ -104,5 +105,28 @@ describe('OAuthComponent', () => {
         component.login({ email: '' })
         expect(localStorage.getItem('token')).toBeNull()
         expect(sessionStorage.getItem('bid')).toBeNull()
+    })
+
+    it('should merge the guest basket into the account basket after OAuth login', () => {
+        const basketService = TestBed.inject(BasketService)
+        const merge = vi.spyOn(basketService, 'mergeGuestBasketIntoUserBasket').mockReturnValue(of(undefined))
+        userService.login.mockReturnValue(of({ token: 'TOKEN', bid: 9 }))
+
+        component.login({ email: 'test@test.com' })
+
+        expect(merge).toHaveBeenCalledWith(9)
+        expect(userService.isLoggedIn.next).toHaveBeenCalledWith(true)
+    })
+
+    it('should still finish OAuth login when the guest basket merge fails', () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        const basketService = TestBed.inject(BasketService)
+        vi.spyOn(basketService, 'mergeGuestBasketIntoUserBasket').mockReturnValue(throwError(() => new Error('merge failed')))
+        userService.login.mockReturnValue(of({ token: 'TOKEN', bid: 9 }))
+
+        component.login({ email: 'test@test.com' })
+
+        expect(userService.isLoggedIn.next).toHaveBeenCalledWith(true)
+        expect(localStorage.getItem('token')).toBe('TOKEN')
     })
 })
