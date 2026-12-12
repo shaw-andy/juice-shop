@@ -183,6 +183,17 @@ export const appendUserId = () => {
   }
 }
 
+export const appendOptionalUserId = () => {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.body === null || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ status: 'error', message: 'Invalid request body' })
+      return
+    }
+    req.body.UserId = authenticatedUsers.from(req)?.data?.id ?? null
+    next()
+  }
+}
+
 export const updateAuthenticatedUsers = () => (req: Request, res: Response, next: NextFunction) => {
   const token = req.cookies.token || utils.jwtFrom(req)
   if (token && authenticatedUsers.get(token) === undefined) {
