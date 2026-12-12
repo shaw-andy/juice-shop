@@ -164,7 +164,48 @@ describe('AdministrationComponent', () => {
         expect(component.showToolCalls()).toBe(false)
     })
 
-    it('should toggle showToolCalls and update cookie', () => {
+    function starIcons (): number {
+        return Array.from(fixture.nativeElement.querySelectorAll('mat-icon'))
+            .filter((icon: Element) => icon.textContent?.includes('star_rate')).length
+    }
+
+    it('renders a bounded star row for a rating on the shop star scale', () => {
+        feedbackService.find.mockReturnValue(of([{ id: 1, comment: 'ok', rating: 3, UserId: null }]))
+        component.ngOnInit()
+        fixture.detectChanges()
+        const stars = starIcons()
+        expect(stars).toBeGreaterThan(0)
+        expect(stars).toBeLessThanOrEqual(5)
+    })
+
+    it('does not throw or allocate star icons when a stored feedback rating is negative', () => {
+        feedbackService.find.mockReturnValue(of([{ id: 2, comment: 'planted', rating: -1, UserId: null }]))
+        expect(() => {
+            component.ngOnInit()
+            fixture.detectChanges()
+        }).not.toThrow()
+        expect(starIcons()).toBeLessThanOrEqual(5)
+    })
+
+    it('does not allocate one star icon per point when a stored feedback rating is above the star scale', () => {
+        const plantedRating = 40
+        feedbackService.find.mockReturnValue(of([{ id: 3, comment: 'planted', rating: plantedRating, UserId: null }]))
+        expect(() => {
+            component.ngOnInit()
+            fixture.detectChanges()
+        }).not.toThrow()
+        expect(starIcons()).toBeLessThanOrEqual(5)
+        expect(starIcons()).toBeLessThan(plantedRating)
+    })
+
+    it('does not build one star per point for a multi-million stored rating', () => {
+        const plantedRating = 2000000
+        const stars = component.times(plantedRating)
+        expect(stars.length).toBeLessThanOrEqual(5)
+        expect(stars.length).toBeLessThan(plantedRating)
+    })
+
+it('should toggle showToolCalls and update cookie', () => {
         component.toggleShowToolCalls({ checked: true })
         expect(component.showToolCalls()).toBe(true)
         expect(cookieService.put).toHaveBeenCalledWith('show_tool_calls', 'true', expect.any(Object))
