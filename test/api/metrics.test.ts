@@ -14,12 +14,19 @@ import config from 'config'
 import { createTestApp } from './helpers/setup'
 import * as metricsRoute from '../../routes/metrics'
 import { challenges } from '../../data/datacache'
+import * as security from '../../lib/insecurity'
 
 let app: Express
+let adminAuthorization: string
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+
+  const admin = { data: { id: 1, email: 'admin@juice-sh.op', role: security.roles.admin }, bid: 1 }
+  const adminToken = security.authorize(admin as any)
+  security.authenticatedUsers.put(adminToken, admin as any)
+  adminAuthorization = `Bearer ${adminToken}`
 
   // createTestApp calls Prometheus.register.clear() before configureApp, so custom metrics
   // are gone. Re-register them and wire up the /metrics route on the test app.
@@ -55,7 +62,7 @@ void describe('/metrics', () => {
       const ignoredAgents = config.get<string[]>('challenges.metricsIgnoredUserAgents')
 
       await request(app)
-        .get('/metrics')
+        .get('/metrics').set('Authorization', adminAuthorization)
         .set('User-Agent', `${ignoredAgents[0]}/2.45.0`)
 
       assert.equal(challenges.exposedMetricsChallenge.solved, false)
@@ -63,7 +70,7 @@ void describe('/metrics', () => {
 
     void it('GET with a regular browser user agent solves exposedMetricsChallenge', async () => {
       await request(app)
-        .get('/metrics')
+        .get('/metrics').set('Authorization', adminAuthorization)
         .set('User-Agent', 'Mozilla/5.0 (compatible; browser)')
 
       assert.equal(challenges.exposedMetricsChallenge.solved, true)
@@ -72,7 +79,7 @@ void describe('/metrics', () => {
 
   void describe('response format', () => {
     void it('GET returns 200 with text/plain content type', async () => {
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.equal(res.status, 200)
       assert.ok(res.headers['content-type']?.includes('text/plain'))
@@ -81,7 +88,7 @@ void describe('/metrics', () => {
 
   void describe('update loop', { concurrency: 1 }, () => {
     void it('GET includes version info gauge after update loop runs', async () => {
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(
         res.text,
@@ -90,20 +97,20 @@ void describe('/metrics', () => {
     })
 
     void it('GET includes per-difficulty and per-category challenge solved/total gauges', async () => {
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(res.text, /^.*_challenges_solved\{difficulty="[1-6]",category=".+",app=".*"\} [0-9]+$/m)
       assert.match(res.text, /^.*_challenges_total\{difficulty="[1-6]",category=".+",app=".*"\} [0-9]+$/m)
     })
 
     void it('GET includes cheat score gauge', async () => {
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(res.text, /^.*_cheat_score\{app=".*"\} [0-9.]+$/m)
     })
 
     void it('GET includes coding challenge progress gauges for all three phases', async () => {
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(res.text, /^.*_coding_challenges_progress\{phase="find it",app=".*"\} [0-9]+$/m)
       assert.match(res.text, /^.*_coding_challenges_progress\{phase="fix it",app=".*"\} [0-9]+$/m)
@@ -111,13 +118,13 @@ void describe('/metrics', () => {
     })
 
     void it('GET includes registered user counts from update loop', async () => {
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(res.text, /^.*_users_registered_total\{app=".*"\} [0-9]+$/m)
     })
 
     void it('GET includes http request counter incremented by the request middleware', async () => {
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(res.text, /^http_requests_count\{status_code="2XX",app=".*"\} [0-9]+$/m)
     })
@@ -132,7 +139,7 @@ void describe('/metrics', () => {
         .attach('file', fs.readFileSync(file), 'validSizeAndTypeForClient.pdf')
         .expect(204)
 
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(res.text, /^file_uploads_count\{file_type=".*",app=".*"\} [0-9]+$/m)
     })
@@ -145,7 +152,7 @@ void describe('/metrics', () => {
         .attach('file', Buffer.from('<?xml version="1.0"?><root/>'), { filename: 'test.xml', contentType: 'application/xml' })
         .expect(410)
 
-      const res = await request(app).get('/metrics')
+      const res = await request(app).get('/metrics').set('Authorization', adminAuthorization)
 
       assert.match(res.text, /^file_upload_errors\{file_type=".*",app=".*"\} [0-9]+$/m)
     })
