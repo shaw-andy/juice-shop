@@ -105,4 +105,34 @@ describe('OAuthComponent', () => {
         expect(localStorage.getItem('token')).toBeNull()
         expect(sessionStorage.getItem('bid')).toBeNull()
     })
+
+    it('does not register or sign in a Google account with a password derived from the email', () => {
+        const email = 'victim@example.com'
+        const derivedFromEmail = btoa(email.split('').reverse().join(''))
+        userService.oauthLogin.mockReturnValue(of({ email }))
+        userService.save.mockReturnValue(of({}))
+        component.ngOnInit()
+
+        const submitted = [
+            ...userService.save.mock.calls.map((call: any[]) => call[0]),
+            ...userService.login.mock.calls.map((call: any[]) => call[0])
+        ].filter((body: any) => body?.email === email)
+        const usedDerivedPassword = submitted.some((body: any) =>
+            body.password === derivedFromEmail || body.passwordRepeat === derivedFromEmail)
+        expect(usedDerivedPassword).toBe(false)
+    })
+
+    it('does not sign in with a password derived from the email when Google registration is rejected', () => {
+        const email = 'returning@example.com'
+        const derivedFromEmail = btoa(email.split('').reverse().join(''))
+        userService.oauthLogin.mockReturnValue(of({ email }))
+        userService.save.mockReturnValue(throwError({ error: 'Account already exists' }))
+        component.ngOnInit()
+
+        const submitted = userService.login.mock.calls
+            .map((call: any[]) => call[0])
+            .filter((body: any) => body?.email === email)
+        const usedDerivedPassword = submitted.some((body: any) => body.password === derivedFromEmail)
+        expect(usedDerivedPassword).toBe(false)
+    })
 })
