@@ -195,3 +195,19 @@ export const updateAuthenticatedUsers = () => (req: Request, res: Response, next
   }
   next()
 }
+
+export const verifiedUserIdFrom = (req: Request): number | undefined => {
+  const token = utils.jwtFrom(req)
+  const parts = typeof token === 'string' ? token.split('.') : []
+  if (parts.length !== 3) return undefined
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString())
+    if (header?.alg !== 'RS256') return undefined
+    const signatureValid = crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`), publicKey, Buffer.from(parts[2], 'base64url'))
+    if (!signatureValid) return undefined
+    const id = JSON.parse(Buffer.from(parts[1], 'base64url').toString())?.data?.id
+    return typeof id === 'number' ? id : undefined
+  } catch {
+    return undefined
+  }
+}

@@ -14,7 +14,8 @@ import * as security from '../lib/insecurity'
 import { UserModel } from '../models/user'
 
 export function resetPassword () {
-  return async ({ body, connection }: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const { body, connection } = req
     const email = body.email
     const answer = body.answer
     const newPassword = body.new
@@ -31,8 +32,14 @@ export function resetPassword () {
       res.status(401).send(res.__('New and repeated password do not match.'))
       return
     }
+    const userId = security.verifiedUserIdFrom(req)
+    if (userId === undefined) {
+      res.status(401).send(res.__('Wrong answer to security question.'))
+      return
+    }
     try {
       const data = await SecurityAnswerModel.findOne({
+        where: { UserId: userId },
         include: [{
           model: UserModel,
           where: { email }
@@ -43,7 +50,7 @@ export function resetPassword () {
         if (user) {
           const updatedUser = await user.update({ password: newPassword })
           verifySecurityAnswerChallenges(updatedUser, answer)
-          res.json({ user: updatedUser })
+          res.json({ user: { id: updatedUser.id, email: updatedUser.email } })
         }
       } else {
         res.status(401).send(res.__('Wrong answer to security question.'))

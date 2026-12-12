@@ -10,6 +10,7 @@ import type { Express } from 'express'
 import config from 'config'
 import * as security from '../../lib/insecurity'
 import { createTestApp } from './helpers/setup'
+import { login, register } from './helpers/auth'
 
 let app: Express
 const authHeader = { Authorization: `Bearer ${security.authorize()}`, 'content-type': 'application/json' }
@@ -71,12 +72,12 @@ void describe('/api/SecurityQuestions/:id', () => {
 })
 
 void describe('/rest/user/security-question', () => {
-  void it('GET security question for an existing user\'s email address', async () => {
+  void it('GET security question for an existing user\'s email address returns nothing without login', async () => {
     const res = await request(app)
       .get(`/rest/user/security-question?email=jim@${config.get<string>('application.domain')}`)
 
     assert.equal(res.status, 200)
-    assert.equal(res.body.question.question, 'Your eldest siblings middle name?')
+    assert.deepEqual(res.body, {})
   })
 
   void it('GET security question returns nothing for an unknown email address', async () => {
@@ -87,14 +88,22 @@ void describe('/rest/user/security-question', () => {
     assert.deepEqual(res.body, {})
   })
 
-  void it('GET security question throws error for missing email address', async () => {
-    const res = await request(app)
-      .get('/rest/user/security-question')
+  void it('GET security question returns the signed-in user\'s own question regardless of the email parameter', async () => {
+    const email = 'question-owner@juice-sh.op'
+    const registered = await register(app, { email, password: 'placeholder-password' })
+    await request(app)
+      .post('/api/SecurityAnswers')
+      .set(authHeader)
+      .send({ UserId: registered.body.data.id, SecurityQuestionId: 2, answer: 'placeholder-answer' })
+      .expect(201)
+    const { token } = await login(app, { email, password: 'placeholder-password' })
 
-    assert.equal(res.status, 500)
-    assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes(`${config.get<string>('application.name')} (Express`))
-    assert.ok(res.text.includes('Error: WHERE parameter &quot;email&quot; has invalid &quot;undefined&quot; value'))
+    const res = await request(app)
+      .get(`/rest/user/security-question?email=jim@${config.get<string>('application.domain')}`)
+      .set({ Authorization: `Bearer ${token}` })
+
+    assert.equal(res.status, 200)
+    assert.equal(res.body.question.id, 2)
   })
 
   void it('GET security question is not susceptible to SQL Injection attacks', async () => {

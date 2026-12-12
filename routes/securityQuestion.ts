@@ -5,19 +5,18 @@
 
 import { type Request, type Response, type NextFunction } from 'express'
 import { SecurityAnswerModel } from '../models/securityAnswer'
-import { UserModel } from '../models/user'
 import { SecurityQuestionModel } from '../models/securityQuestion'
+import * as security from '../lib/insecurity'
 
 export function securityQuestion () {
-  return async ({ query }: Request, res: Response, next: NextFunction) => {
-    const email = query.email
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const userId = security.verifiedUserIdFrom(req)
+    if (userId === undefined) {
+      res.json({})
+      return
+    }
     try {
-      const answer = await SecurityAnswerModel.findOne({
-        include: [{
-          model: UserModel,
-          where: { email: email?.toString() }
-        }]
-      })
+      const answer = await SecurityAnswerModel.findOne({ where: { UserId: userId } })
       if (answer != null) {
         const question = await SecurityQuestionModel.findByPk(answer.SecurityQuestionId)
         res.json({ question })

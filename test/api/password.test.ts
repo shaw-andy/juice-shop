@@ -9,7 +9,8 @@ import request from 'supertest'
 import type { Express } from 'express'
 import config from 'config'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import * as security from '../../lib/insecurity'
+import { login, register } from './helpers/auth'
 
 let app: Express
 
@@ -104,7 +105,7 @@ void describe('/rest/user/change-password', () => {
 })
 
 void describe('/rest/user/reset-password', () => {
-  void it('POST password reset for Jim with correct answer to his security question', async () => {
+  void it('POST password reset for Jim with correct answer to his security question is refused without login', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
@@ -115,10 +116,10 @@ void describe('/rest/user/reset-password', () => {
         repeat: 'ncc-1701'
       })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
   })
 
-  void it('POST password reset for Bender with correct answer to his security question', async () => {
+  void it('POST password reset for Bender with correct answer to his security question is refused without login', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
@@ -129,10 +130,10 @@ void describe('/rest/user/reset-password', () => {
         repeat: 'OhG0dPlease1nsertLiquor!'
       })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
   })
 
-  void it('POST password reset for Bjoern\u00b4s internal account with correct answer to his security question', async () => {
+  void it('POST password reset for Bjoern\u00b4s internal account with correct answer to his security question is refused without login', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
@@ -143,10 +144,10 @@ void describe('/rest/user/reset-password', () => {
         repeat: 'monkey summer birthday are all bad passwords but work just fine in a long passphrase'
       })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
   })
 
-  void it('POST password reset for Bjoern\u00b4s OWASP account with correct answer to his security question', async () => {
+  void it('POST password reset for Bjoern\u00b4s OWASP account with correct answer to his security question is refused without login', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
@@ -157,10 +158,10 @@ void describe('/rest/user/reset-password', () => {
         repeat: 'kitten lesser pooch karate buffoon indoors'
       })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
   })
 
-  void it('POST password reset for Morty with correct answer to his security question', async () => {
+  void it('POST password reset for Morty with correct answer to his security question is refused without login', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
@@ -171,7 +172,7 @@ void describe('/rest/user/reset-password', () => {
         repeat: 'iBurri3dMySe1fInTheB4ckyard!'
       })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
   })
 
   void it('POST password reset with wrong answer to security question', async () => {
@@ -259,4 +260,44 @@ void describe('/rest/user/reset-password', () => {
     assert.ok(res.text.includes('<h1>' + config.get<string>('application.name') + ' (Express'))
     assert.ok(res.text.includes('Error: Blocked illegal activity'))
   })
+
+  void it('POST password reset for the signed-in user\'s own account with correct answer succeeds without exposing secrets', async () => {
+    const { email, token } = await registerWithSecurityAnswer('reset-own')
+
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json', Authorization: `Bearer ${token}` })
+      .send({ email, answer: 'placeholder-answer', new: 'placeholder-new', repeat: 'placeholder-new' })
+
+    assert.equal(res.status, 200)
+    assert.equal(res.body.user.email, email)
+    assert.equal(res.body.user.password, undefined)
+    assert.equal(res.body.user.totpSecret, undefined)
+    await login(app, { email, password: 'placeholder-new' })
+  })
+
+  void it('POST password reset for another account is refused for a signed-in user', async () => {
+    const victim = await registerWithSecurityAnswer('reset-victim')
+    const attacker = await registerWithSecurityAnswer('reset-attacker')
+
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json', Authorization: `Bearer ${attacker.token}` })
+      .send({ email: victim.email, answer: 'placeholder-answer', new: 'placeholder-new', repeat: 'placeholder-new' })
+
+    assert.equal(res.status, 401)
+    await login(app, { email: victim.email, password: 'placeholder-password' })
+  })
 })
+
+async function registerWithSecurityAnswer (prefix: string) {
+  const email = `${prefix}@juice-sh.op`
+  const registered = await register(app, { email, password: 'placeholder-password' })
+  await request(app)
+    .post('/api/SecurityAnswers')
+    .set({ 'content-type': 'application/json', Authorization: `Bearer ${security.authorize()}` })
+    .send({ UserId: registered.body.data.id, SecurityQuestionId: 1, answer: 'placeholder-answer' })
+    .expect(201)
+  const { token } = await login(app, { email, password: 'placeholder-password' })
+  return { email, token }
+}
