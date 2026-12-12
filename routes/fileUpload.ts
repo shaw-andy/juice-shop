@@ -24,14 +24,30 @@ function ensureFileIsPassed ({ file }: Request, res: Response, next: NextFunctio
   }
 }
 
+const complaintsDirectory = path.resolve('uploads/complaints')
+
+function resolveComplaintEntryPath (fileName: string) {
+  if (fileName.length === 0 || fileName.includes('\0') || path.isAbsolute(fileName) || path.win32.isAbsolute(fileName)) {
+    return null
+  }
+  if (fileName.split(/[\\/]/).includes('..')) {
+    return null
+  }
+  const targetPath = path.resolve(complaintsDirectory, fileName)
+  if (!targetPath.startsWith(complaintsDirectory + path.sep)) {
+    return null
+  }
+  return targetPath
+}
+
 async function extractZipBuffer (buffer: Buffer) {
   const directory = await unzipper.Open.buffer(buffer)
   for (const entry of directory.files) {
     const fileName = entry.path
-    const absolutePath = path.resolve('uploads/complaints/' + fileName)
-    challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
-    if (absolutePath.includes(path.resolve('.'))) {
-      await pipeline(entry.stream(), fs.createWriteStream('uploads/complaints/' + fileName))
+    challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return path.resolve('uploads/complaints/' + fileName) === path.resolve('ftp/legal.md') })
+    const targetPath = resolveComplaintEntryPath(fileName)
+    if (entry.type === 'File' && targetPath !== null) {
+      await pipeline(entry.stream(), fs.createWriteStream(targetPath))
     }
   }
 }
