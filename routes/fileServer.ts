@@ -9,16 +9,18 @@ import { type Request, type Response, type NextFunction } from 'express'
 import * as security from '../lib/insecurity'
 import { challenges } from '../data/datacache'
 import * as challengeUtils from '../lib/challengeUtils'
+import { unsafeFileNameReason } from '../lib/utils'
 
 export function servePublicFiles () {
   return ({ params, query }: Request, res: Response, next: NextFunction) => {
     const file = params.file
+    const error = unsafeFileNameReason(file)
 
-    if (!file.includes('/')) {
+    if (error === undefined) {
       verify(file, res, next)
     } else {
       res.status(403)
-      next(new Error('File names cannot contain forward slashes!'))
+      next(new Error(error))
     }
   }
 
@@ -29,7 +31,7 @@ export function servePublicFiles () {
       challengeUtils.solveIf(challenges.directoryListingChallenge, () => { return file.toLowerCase() === 'acquisitions.md' })
       verifySuccessfulPoisonNullByteExploit(file)
 
-      res.sendFile(path.resolve('ftp/', file))
+      res.sendFile(file, { root: path.resolve('ftp/') })
     } else {
       res.status(403)
       next(new Error('Only .md and .pdf files are allowed!'))

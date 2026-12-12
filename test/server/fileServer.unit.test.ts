@@ -5,6 +5,7 @@
 
 import { describe, it, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import { challenges } from '../../data/datacache'
 import { servePublicFiles } from '../../routes/fileServer'
 import { type Challenge } from '@juice-shop/data/types'
@@ -30,7 +31,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]test\.pdf/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]test\.pdf/)
   })
 
   void it('should serve Markdown files from folder /ftp', () => {
@@ -39,7 +40,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]test\.md/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]test\.md/)
   })
 
   void it('should serve incident-support.kdbx files from folder /ftp', () => {
@@ -48,7 +49,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]incident-support\.kdbx/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]incident-support\.kdbx/)
   })
 
   void it('should raise error for slashes in filename', () => {
@@ -78,7 +79,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]acquisitions\.md/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]acquisitions\.md/)
     assert.equal(challenges.directoryListingChallenge.solved, true)
   })
 
@@ -89,7 +90,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]eastere\.gg/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]eastere\.gg/)
     assert.equal(challenges.easterEggLevelOneChallenge.solved, true)
   })
 
@@ -100,7 +101,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]package\.json\.bak/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]package\.json\.bak/)
     assert.equal(challenges.forgottenDevBackupChallenge.solved, true)
   })
 
@@ -111,7 +112,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]coupons_2013\.md\.bak/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]coupons_2013\.md\.bak/)
     assert.equal(challenges.forgottenBackupChallenge.solved, true)
   })
 
@@ -122,7 +123,7 @@ void describe('fileServer', () => {
     servePublicFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /ftp[/\\]suspicious_errors\.yml/)
+    assert.match(path.join(res.sendFile.mock.calls[0].arguments[1].root, res.sendFile.mock.calls[0].arguments[0]), /ftp[/\\]suspicious_errors\.yml/)
     assert.equal(challenges.misplacedSignatureFileChallenge.solved, true)
   })
 })
