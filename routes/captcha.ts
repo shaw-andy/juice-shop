@@ -21,21 +21,25 @@ export function captchas () {
     const expression = firstTerm.toString() + firstOperator + secondTerm.toString() + secondOperator + thirdTerm.toString()
     const answer = eval(expression).toString() // eslint-disable-line no-eval
 
-    const captcha = {
+    const captchaInstance = CaptchaModel.build({
       captchaId,
       captcha: expression,
       answer
-    }
-    const captchaInstance = CaptchaModel.build(captcha)
+    })
     await captchaInstance.save()
-    res.json(captcha)
+    res.json({ captchaId, captcha: expression })
   }
 }
 
 export const verifyCaptcha = () => async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const captcha = await CaptchaModel.findOne({ where: { captchaId: req.body.captchaId } })
-    if ((captcha != null) && req.body.captcha === captcha.answer) {
+    const captchaId = req.body.captchaId
+    const captcha = (typeof captchaId === 'number' || typeof captchaId === 'string')
+      ? await CaptchaModel.findOne({ where: { captchaId } })
+      : null
+    // Only the request whose delete removed the row may use it, so every captcha is checked at most once
+    const consumed = captcha != null && await CaptchaModel.destroy({ where: { id: captcha.id } }) === 1
+    if (consumed && req.body.captcha === captcha.answer) {
       next()
     } else {
       res.status(401).send(res.__('Wrong answer to CAPTCHA. Please try again.'))
