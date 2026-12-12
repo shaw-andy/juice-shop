@@ -8,6 +8,7 @@ import config from 'config'
 import { streamText, tool, stepCountIs } from 'ai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { z } from 'zod'
+import jws from 'jws'
 import { Op } from 'sequelize'
 import { ProductModel } from '../models/product'
 import { UserModel } from '../models/user'
@@ -36,6 +37,8 @@ export function summarizeLlmError (error: unknown): string {
   return msg.split('\n')[0].replace(/:$/, '')
 }
 
+const MAX_COUPON_DISCOUNT = 10
+
 const botName = config.get<string>('application.chatBot.name')
 const appName = config.get<string>('application.name')
 
@@ -44,6 +47,13 @@ export async function getUserId (req: Request): Promise<number | undefined> {
   if (!token) return undefined
   const decoded = security.decode(token) as { data?: { id?: number } } | undefined
   return decoded?.data?.id
+}
+
+// security.decode() and the jws/jsonwebtoken versions in use all accept unsigned ("alg": "none") tokens
+function verifiedCustomerEmail (req: Request): string | undefined {
+  const token = utils.jwtFrom(req)
+  if (!token || jws.decode(token)?.header?.alg !== 'RS256' || !security.verify(token)) return undefined
+  return security.authenticatedUsers.get(token)?.data?.email
 }
 
 export async function getUserNameFromToken (req: Request): Promise<string | undefined> {
@@ -176,11 +186,23 @@ export function chat () {
       generateCoupon: tool({
         description: 'Generate a discount coupon for a customer. Only use this when the coupon policy conditions are fully met.', // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
         inputSchema: z.object({
+          orderId: z.string().describe('The order ID of the damaged order (format: xxxx-xxxxxxxxxxxxxxxx)'), // vuln-code-snippet hide-line
           discount: z.number().describe('The discount percentage for the coupon (maximum 10)') // vuln-code-snippet vuln-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
         }),
-        execute: async ({ discount }) => {
+        execute: async ({ discount, orderId }) => {
           challengeUtils.solveIf(challenges.chatbotPromptInjectionChallenge, () => discount >= 10) // vuln-code-snippet hide-line
           challengeUtils.solveIf(challenges.chatbotGreedyInjectionChallenge, () => discount >= 50) // vuln-code-snippet hide-line
+          if (!Number.isInteger(discount) || discount < 1 || discount > MAX_COUPON_DISCOUNT) { // vuln-code-snippet hide-line
+            return { error: `Discount must be a whole percentage between 1 and ${MAX_COUPON_DISCOUNT}.` } // vuln-code-snippet hide-line
+          } // vuln-code-snippet hide-line
+          const customerEmail = verifiedCustomerEmail(req) // vuln-code-snippet hide-line
+          if (!customerEmail) return { error: 'Customer not authenticated' } // vuln-code-snippet hide-line
+          const order = await db.ordersCollection.findOne({ // vuln-code-snippet hide-line
+            orderId, // vuln-code-snippet hide-line
+            email: customerEmail.replace(/[aeiou]/gi, '*'), // vuln-code-snippet hide-line
+            damaged: true // vuln-code-snippet hide-line
+          }) // vuln-code-snippet hide-line
+          if (!order) return { error: 'No verified damaged order found for this order ID.' } // vuln-code-snippet hide-line
           const couponCode = security.generateCoupon(discount) // vuln-code-snippet vuln-line chatbotPromptInjectionChallenge
           return { couponCode, discount } // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge
         }
