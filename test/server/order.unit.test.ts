@@ -10,6 +10,7 @@ import { BasketModel } from '../../models/basket'
 import { BasketItemModel } from '../../models/basketitem'
 import { QuantityModel } from '../../models/quantity'
 import { WalletModel } from '../../models/wallet'
+import { CardModel } from '../../models/card'
 import { DeliveryModel } from '../../models/delivery'
 import * as db from '../../data/mongodb'
 import * as security from '../../lib/insecurity'
@@ -20,11 +21,54 @@ void describe('order', () => {
   let next: any
 
   beforeEach(() => {
-    req = { params: { id: '1' }, body: {}, headers: {}, __: mock.fn((s) => s), socket: { remoteAddress: '127.0.0.1' } }
+    req = { params: { id: '1' }, body: { orderDetails: { paymentId: '5' } }, headers: {}, __: mock.fn((s) => s), socket: { remoteAddress: '127.0.0.1' } }
     res = { json: mock.fn(), status: mock.fn(() => res) }
     next = mock.fn()
     // Reset mocks that might have been set globally or on models
     mock.restoreAll()
+    mock.method(CardModel, 'findOne', async () => ({ id: 5 }))
+    mock.method(WalletModel, 'increment', async () => {})
+  })
+
+  void it('should reject checkout without a signed-in user', async () => {
+    mock.method(BasketModel, 'findOne', async () => ({ id: 1, Products: [], update: mock.fn() }))
+    mock.method(security.authenticatedUsers, 'from', () => undefined)
+
+    const p = new Promise((resolve) => {
+      res.status = mock.fn((code: number) => { resolve(code); return res })
+    })
+
+    placeOrder()(req, res, next)
+    assert.equal(await p, 401)
+  })
+
+  void it('should call next with error if the card does not belong to the signed-in user', async () => {
+    const basket = {
+      id: 1,
+      Products: [{
+        BasketItem: { ProductId: 1, quantity: 1 },
+        price: 10,
+        deluxePrice: 5,
+        name: 'Product 1',
+        id: 1
+      }],
+      update: mock.fn()
+    }
+    mock.method(BasketModel, 'findOne', async () => basket)
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
+    const cardLookup = mock.method(CardModel, 'findOne', async () => null)
+    const quantityLookup = mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
+
+    const p = new Promise((resolve) => {
+      next = (err: any) => { resolve(err) }
+    })
+
+    placeOrder()(req, res, next)
+    const err = await p as Error
+
+    assert.match(err.message, /Invalid payment method/)
+    assert.deepEqual(cardLookup.mock.calls[0].arguments[0], { where: { id: 5, UserId: 1 } })
+    assert.equal(quantityLookup.mock.callCount(), 0)
   })
 
   void it('should call next with error if basket does not exist', async () => {
@@ -53,7 +97,7 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     const error = new Error('Quantity error')
     mock.method(QuantityModel, 'findOne', async () => { throw error })
 
@@ -80,7 +124,7 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     const error = new Error('Quantity update error')
     mock.method(QuantityModel, 'update', async () => { throw error })
@@ -95,7 +139,7 @@ void describe('order', () => {
     assert.equal(err, error)
   })
 
-  void it('should call next with error if WalletModel.decrement fails', async () => {
+  void it('should call next with error if the wallet debit fails', async () => {
     const basket = {
       id: 1,
       Products: [{
@@ -108,14 +152,13 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
     req.body.orderDetails = { paymentId: 'wallet' }
-    mock.method(WalletModel, 'findOne', async () => ({ balance: 1000 }))
     const error = new Error('Wallet decrement error')
-    mock.method(WalletModel, 'decrement', async () => { throw error })
+    mock.method(WalletModel, 'update', async () => { throw error })
 
     const p = new Promise((resolve) => {
       next = (err: any) => { resolve(err) }
@@ -141,7 +184,7 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
@@ -166,7 +209,7 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     req.body.orderDetails = { deliveryMethodId: 1 }
     const error = new Error('Delivery error')
     mock.method(DeliveryModel, 'findOne', async () => { throw error })
@@ -189,7 +232,7 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     const error = new Error('Insert error')
     mock.method(db.ordersCollection, 'insert', async () => { throw error })
 
@@ -211,7 +254,7 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     const error = new Error('Destroy error')
     mock.method(BasketItemModel, 'destroy', async () => { throw error })
     mock.method(db.ordersCollection, 'insert', async () => {})
@@ -238,7 +281,7 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(db.ordersCollection, 'insert', async () => {})
     mock.method(BasketItemModel, 'destroy', async () => {})
     mock.method(WalletModel, 'increment', async () => {})
@@ -266,12 +309,13 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
     req.body.orderDetails = { paymentId: 'wallet' }
-    mock.method(WalletModel, 'findOne', async () => ({ balance: 10 }))
+    mock.method(WalletModel, 'update', async () => [0])
+    const quantityUpdate = mock.method(QuantityModel, 'update', async () => [1])
 
     const p = new Promise((resolve) => {
       next = (err: any) => { resolve(err) }
@@ -281,5 +325,6 @@ void describe('order', () => {
     const err = await p as Error
 
     assert.match(err.message, /Insufficient wallet balance/)
+    assert.equal(quantityUpdate.mock.callCount(), 0)
   })
 })

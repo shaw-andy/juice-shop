@@ -134,9 +134,14 @@ void describe('/rest/user/data-export', () => {
     const { token } = await login(app, { email: 'amy@' + config.get<string>('application.domain'), password: 'K1f.....................' })
     const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
 
+    const card = await request(app)
+      .post('/api/Cards')
+      .set(authHeader)
+      .send({ fullName: 'Amy', cardNum: 4111111111111111, expMonth: 12, expYear: 2085 })
     await request(app)
       .post('/rest/basket/4/checkout')
       .set(authHeader)
+      .send({ orderDetails: { paymentId: card.body.data.id } })
 
     const res = await request(app)
       .post('/rest/user/data-export')
@@ -216,9 +221,14 @@ void describe('/rest/user/data-export', () => {
     const { token } = await login(app, { email: 'amy@' + config.get<string>('application.domain'), password: 'K1f.....................' })
     const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
 
+    const card = await request(app)
+      .post('/api/Cards')
+      .set(authHeader)
+      .send({ fullName: 'Amy', cardNum: 4111111111111111, expMonth: 12, expYear: 2085 })
     await request(app)
       .post('/rest/basket/4/checkout')
       .set(authHeader)
+      .send({ orderDetails: { paymentId: card.body.data.id } })
 
     const captchaRes = await request(app)
       .get('/rest/image-captcha')
