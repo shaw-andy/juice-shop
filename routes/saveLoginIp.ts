@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+import { isIP } from 'node:net'
 import { type Request, type Response, type NextFunction } from 'express'
 
 import * as challengeUtils from '../lib/challengeUtils'
@@ -15,21 +16,19 @@ export function saveLoginIp () {
   return async (req: Request, res: Response, next: NextFunction) => {
     const loggedInUser = security.authenticatedUsers.from(req)
     if (loggedInUser !== undefined) {
-      let lastLoginIp = req.headers['true-client-ip']
-      if (Array.isArray(lastLoginIp)) {
-        lastLoginIp = lastLoginIp[0]
+      let clientIp = req.headers['true-client-ip']
+      if (Array.isArray(clientIp)) {
+        clientIp = clientIp[0]
       }
       if (utils.isChallengeEnabled(challenges.httpHeaderXssChallenge)) {
-        challengeUtils.solveIf(challenges.httpHeaderXssChallenge, () => { return lastLoginIp === '<iframe src="javascript:alert(`xss`)">' })
-      } else {
-        lastLoginIp = security.sanitizeSecure(lastLoginIp ?? '')
+        challengeUtils.solveIf(challenges.httpHeaderXssChallenge, () => { return clientIp === '<iframe src="javascript:alert(`xss`)">' })
       }
-      if (lastLoginIp === undefined) {
-        lastLoginIp = utils.toSimpleIpAddress(req.socket.remoteAddress ?? '')
-      }
+      const lastLoginIp = clientIp !== undefined && isIP(clientIp) !== 0
+        ? clientIp
+        : utils.toSimpleIpAddress(req.socket.remoteAddress ?? '')
       try {
         const user = await UserModel.findByPk(loggedInUser.data.id)
-        const updatedUser = await user?.update({ lastLoginIp: lastLoginIp?.toString() })
+        const updatedUser = await user?.update({ lastLoginIp })
         res.json(updatedUser)
       } catch (error) {
         next(error)

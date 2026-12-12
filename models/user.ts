@@ -100,7 +100,11 @@ const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start wea
       },
       lastLoginIp: {
         type: DataTypes.STRING,
-        defaultValue: '0.0.0.0'
+        defaultValue: '0.0.0.0',
+        set (lastLoginIp: unknown) {
+          const value = typeof lastLoginIp === 'string' && /^[0-9a-fA-F.:]+$/.test(lastLoginIp) ? lastLoginIp : '0.0.0.0'
+          this.setDataValue('lastLoginIp', value)
+        }
       },
       profileImage: {
         type: DataTypes.STRING,
