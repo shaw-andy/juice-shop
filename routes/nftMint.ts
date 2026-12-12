@@ -1,13 +1,15 @@
 import { type Request, type Response } from 'express'
+import { getAddress } from 'ethers/address'
 
 import logger from '../lib/logger'
 import * as challengeUtils from '../lib/challengeUtils'
 import { nftABI } from '../data/static/contractABIs'
 import { challenges } from '../data/datacache'
 import * as utils from '../lib/utils'
+import { issueNonce, verifiedWallet } from '../lib/walletOwnership'
 
 const nftAddress = '0x41427790c94E7a592B17ad694eD9c06A02bb9C39'
-const addressesMinted = new Set()
+const addressesMinted = new Set<string>()
 let isEventListenerCreated = false
 
 export function nftMintListener () {
@@ -22,9 +24,7 @@ export function nftMintListener () {
         }
         const contract = new Contract(nftAddress, nftABI, provider as any)
         void contract.on('NFTMinted', (minter: string) => {
-          if (!addressesMinted.has(minter)) {
-            addressesMinted.add(minter)
-          }
+          addressesMinted.add(getAddress(minter))
         })
         isEventListenerCreated = true
       }
@@ -35,10 +35,20 @@ export function nftMintListener () {
   }
 }
 
+export function nftMintNonce () {
+  return (req: Request, res: Response) => {
+    res.status(200).json({ nonce: issueNonce('nftMintChallenge') })
+  }
+}
+
 export function walletNFTVerify () {
   return (req: Request, res: Response) => {
     try {
-      const metamaskAddress = req.body.walletAddress
+      const metamaskAddress = verifiedWallet('nftMintChallenge', req.body)
+      if (metamaskAddress === null) {
+        res.status(200).json({ success: false, message: 'Wallet ownership could not be verified', status: challenges.nftMintChallenge })
+        return
+      }
       if (addressesMinted.has(metamaskAddress)) {
         addressesMinted.delete(metamaskAddress)
         challengeUtils.solveIf(challenges.nftMintChallenge, () => true)

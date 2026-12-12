@@ -3,6 +3,8 @@ import { KeysService } from '../Services/keys.service'
 import { SnackBarHelperService } from '../Services/snack-bar-helper.service'
 import { web3WalletABI } from '../../assets/public/ContractABIs'
 import { getDefaultProvider, ethers } from 'ethers'
+import { from } from 'rxjs'
+import { switchMap } from 'rxjs/operators'
 import {
   createClient,
   connect,
@@ -121,7 +123,12 @@ export class WalletWeb3Component implements OnInit {
 
       const provider = await connect({ connector: new InjectedConnector() })
       this.metamaskAddress = provider.account
-      this.keysService.walletAddressSend(this.metamaskAddress).subscribe(
+      const signer = new ethers.providers.Web3Provider(window.ethereum).getSigner()
+      this.keysService.walletExploitNonce().pipe(
+        switchMap(({ nonce }) => from(signer.signMessage(`web3WalletChallenge\n${nonce}\n${this.metamaskAddress}`)).pipe(
+          switchMap((signature: string) => this.keysService.walletAddressSend(this.metamaskAddress, nonce, signature))
+        ))
+      ).subscribe(
         {
           next: (response) => {
             if (response.success) {
