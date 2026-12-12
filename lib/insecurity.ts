@@ -51,7 +51,17 @@ export const cutOffPoisonNullByte = (str: string) => {
 
 export const isAuthorized = () => expressJwt(({ secret: publicKey }) as any)
 export const denyAll = () => expressJwt({ secret: '' + Math.random() } as any)
-export const authorize = (user = {}) => jwt.sign(user, privateKey, { expiresIn: '6h', algorithm: 'RS256' })
+const credentialFields = ['password', 'totpSecret']
+const withoutCredentials = (payload: any): any => {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    return payload
+  }
+  const plainPayload = typeof payload.toJSON === 'function' ? payload.toJSON() : payload
+  return Object.fromEntries(Object.entries(plainPayload)
+    .filter(([key]) => !credentialFields.includes(key))
+    .map(([key, value]) => [key, withoutCredentials(value)]))
+}
+export const authorize = (user = {}) => jwt.sign(withoutCredentials(user), privateKey, { expiresIn: '6h', algorithm: 'RS256' })
 export const verify = (token: string) => token ? (jws.verify as ((token: string, secret: string) => boolean))(token, publicKey) : false
 export const decode = (token: string) => { return jws.decode(token)?.payload }
 
