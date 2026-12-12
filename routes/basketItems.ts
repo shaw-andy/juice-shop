@@ -82,6 +82,33 @@ export function quantityCheckBeforeBasketItemUpdate () {
   }
 }
 
+interface BasketItemWriteContext {
+  instance: BasketItemModel
+  continue: unknown
+  error: (status: number, message: string) => unknown
+}
+
+export function authorizeBasketItemWrite () {
+  return (req: Request, res: Response, context: BasketItemWriteContext) => {
+    const user = security.authenticatedUsers.from(req)
+    if (!user?.bid) {
+      return context.error(401, 'Unauthorized')
+    }
+    // finale applies the body to the fetched instance, so an `id` in it would redirect the save to another row
+    if (req.body) {
+      delete req.body.id
+    }
+    const item = context.instance
+    const ownsItem = item.BasketId != null
+      ? Number(item.BasketId) === Number(user.bid)
+      : req.body?.BasketId === undefined || Number(req.body.BasketId) === Number(user.bid)
+    if (!ownsItem) {
+      return context.error(403, 'Invalid BasketItem')
+    }
+    return context.continue
+  }
+}
+
 async function quantityCheck (req: Request, res: Response, next: NextFunction, id: number, quantity: number) {
   const product = await QuantityModel.findOne({ where: { ProductId: id } })
   if (product == null) {
