@@ -31,11 +31,15 @@ interface Product {
 
 export function placeOrder () {
   return (req: Request, res: Response, next: NextFunction) => {
-    const id = req.params.id
+    const customer = security.authenticatedUsers.from(req)
+    if (customer?.bid === undefined || Number(customer.bid) !== Number(req.params.id)) {
+      res.status(403).json({ error: 'You can only check out your own basket.' })
+      return
+    }
+    const id = customer.bid
     BasketModel.findOne({ where: { id }, include: [{ model: ProductModel, paranoid: false, as: 'Products' }] })
       .then(async (basket: BasketModel | null) => {
         if (basket != null) {
-          const customer = security.authenticatedUsers.from(req)
           const email = customer ? customer.data ? customer.data.email : '' : ''
           const orderId = security.hash(email).slice(0, 4) + '-' + utils.randomHexString(16)
           const pdfFile = `order_${orderId}.pdf`

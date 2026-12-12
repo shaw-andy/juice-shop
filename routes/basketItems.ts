@@ -82,6 +82,18 @@ export function quantityCheckBeforeBasketItemUpdate () {
   }
 }
 
+// The instance checked here is the one finale-rest updates or destroys next. BasketItem ids are
+// AUTOINCREMENT (never reused) and BasketId is noUpdate, so it cannot become another basket's line.
+export function ensureBasketItemOwnership () {
+  return (req: Request, res: Response, context: { instance: BasketItemModel | null, error: (status: number, message: string) => unknown, continue: unknown }) => {
+    const user = security.authenticatedUsers.from(req)
+    if (context.instance != null && (user?.bid === undefined || Number(context.instance.BasketId) !== Number(user.bid))) {
+      return context.error(403, 'Basket item does not belong to your basket')
+    }
+    return context.continue
+  }
+}
+
 async function quantityCheck (req: Request, res: Response, next: NextFunction, id: number, quantity: number) {
   const product = await QuantityModel.findOne({ where: { ProductId: id } })
   if (product == null) {
