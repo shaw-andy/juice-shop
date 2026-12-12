@@ -19,6 +19,7 @@ import { WalletModel } from '../models/wallet'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
 import * as db from '../data/mongodb'
+import { sessionBasketId } from './basket'
 
 interface Product {
   quantity: number
@@ -31,7 +32,11 @@ interface Product {
 
 export function placeOrder () {
   return (req: Request, res: Response, next: NextFunction) => {
-    const id = req.params.id
+    const id = sessionBasketId(req)
+    if (id === undefined) {
+      res.status(403).json({ error: 'Not allowed' })
+      return
+    }
     BasketModel.findOne({ where: { id }, include: [{ model: ProductModel, paranoid: false, as: 'Products' }] })
       .then(async (basket: BasketModel | null) => {
         if (basket != null) {
@@ -48,7 +53,7 @@ export function placeOrder () {
             void (async () => {
               try {
                 void basket.update({ coupon: null })
-                await BasketItemModel.destroy({ where: { BasketId: id } })
+                await BasketItemModel.destroy({ where: { BasketId: basket.id } })
                 res.json({ orderConfirmation: orderId })
               } catch (error: unknown) {
                 next(error)
