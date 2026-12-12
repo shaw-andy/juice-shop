@@ -8,6 +8,7 @@ import { Op } from 'sequelize'
 
 import { ImageCaptchaModel } from '../models/imageCaptcha'
 import * as security from '../lib/insecurity'
+import { constantTimeEquals } from '../lib/utils'
 
 export function imageCaptchas () {
   return async (req: Request, res: Response) => {
@@ -21,14 +22,13 @@ export function imageCaptchas () {
         return
       }
 
-      const imageCaptcha = {
+      const imageCaptchaInstance = ImageCaptchaModel.build({
         image: captcha.data,
         answer: captcha.text,
         UserId: user.data.id
-      }
-      const imageCaptchaInstance = ImageCaptchaModel.build(imageCaptcha)
+      })
       await imageCaptchaInstance.save()
-      res.json(imageCaptcha)
+      res.json({ image: imageCaptchaInstance.image, UserId: imageCaptchaInstance.UserId })
     } catch (error) {
       res.status(400).send(res.__('Unable to create CAPTCHA. Please try again.'))
     }
@@ -49,11 +49,22 @@ export const verifyImageCaptcha = () => async (req: Request, res: Response, next
       },
       order: [['createdAt', 'DESC']]
     })
-    if (!captchas[0] || req.body.answer === captchas[0].answer) {
+    const captcha = captchas[0]
+    if (!captcha) {
       next()
-    } else {
-      res.status(401).send(res.__('Wrong answer to CAPTCHA. Please try again.'))
+      return
     }
+    if (constantTimeEquals(req.body.answer, captcha.answer)) {
+      const [consumed] = await ImageCaptchaModel.update(
+        { answer: null },
+        { where: { id: captcha.id, answer: captcha.answer } }
+      )
+      if (consumed === 1) {
+        next()
+        return
+      }
+    }
+    res.status(401).send(res.__('Wrong answer to CAPTCHA. Please try again.'))
   } catch (error) {
     res.status(401).send(res.__('Something went wrong while submitting CAPTCHA. Please try again.'))
   }

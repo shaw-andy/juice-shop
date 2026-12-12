@@ -133,6 +133,13 @@ export const randomHexString = (length: number): string => {
   return crypto.randomBytes(Math.ceil(length / 2)).toString('hex').slice(0, length)
 }
 
+export const constantTimeEquals = (submitted: unknown, expected: string | null | undefined): boolean => {
+  if (typeof submitted !== 'string' || typeof expected !== 'string') return false
+  const submittedDigest = crypto.createHash('sha256').update(submitted).digest()
+  const expectedDigest = crypto.createHash('sha256').update(expected).digest()
+  return crypto.timingSafeEqual(submittedDigest, expectedDigest)
+}
+
 export interface ChallengeEnablementStatus {
   enabled: boolean
   disabledBecause: string | null
