@@ -173,4 +173,28 @@ describe('AdministrationComponent', () => {
         expect(component.showToolCalls()).toBe(false)
         expect(cookieService.put).toHaveBeenCalledWith('show_tool_calls', 'false', expect.any(Object))
     })
+
+    it('renders a javascript iframe email as text in both administration tables', () => {
+        const iframeEmail = '<iframe src="javascript:alert(`xss`)">'
+        userService.find.mockReturnValue(of([
+            { id: 1, email: iframeEmail, lastLoginTime: 0 }
+        ]))
+        component.findAllUsers()
+        fixture.detectChanges()
+
+        expect(fixture.nativeElement.querySelectorAll('iframe').length).toBe(0)
+        expect(fixture.nativeElement.textContent).toContain(iframeEmail)
+    })
+
+    it('renders a breakout image email as text in both administration tables', () => {
+        const breakoutEmail = '</span><img src=x onerror="this.dataset.ran=1">'
+        userService.find.mockReturnValue(of([
+            { id: 2, email: breakoutEmail, lastLoginTime: 0 }
+        ]))
+        component.findAllUsers()
+        fixture.detectChanges()
+
+        expect(fixture.nativeElement.querySelector('img[src="x"]')).toBeNull()
+        expect(fixture.nativeElement.textContent).toContain(breakoutEmail)
+    })
 })
