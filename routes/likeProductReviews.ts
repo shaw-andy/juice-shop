@@ -5,13 +5,23 @@
 
 import { type Request, type Response, type NextFunction } from 'express'
 
-import * as challengeUtils from '../lib/challengeUtils'
-import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
-import { type Review } from '../data/types'
 import * as db from '../data/mongodb'
 
-const sleep = async (ms: number) => await new Promise(resolve => setTimeout(resolve, ms))
+// MarsDB applies an update as an asynchronous find followed by a write, so two
+// conditional updates on the same review can both match unless they are serialized.
+const pendingLikes = new Map<string, Promise<unknown>>()
+
+async function serializedForReview<T> (id: string, task: () => Promise<T>): Promise<T> {
+  const previous = pendingLikes.get(id) ?? Promise.resolve()
+  const current = previous.then(task)
+  const settled = current.catch(() => {})
+  pendingLikes.set(id, settled)
+  void settled.then(() => {
+    if (pendingLikes.get(id) === settled) pendingLikes.delete(id)
+  })
+  return await current
+}
 
 export function likeProductReviews () {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -20,41 +30,21 @@ export function likeProductReviews () {
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' })
     }
+    if (typeof id !== 'string') {
+      return res.status(400).json({ error: 'Wrong Params' })
+    }
+    const email = user.data.email
 
     try {
-      const review = await db.reviewsCollection.findOne({ _id: id })
-      if (!review) {
-        return res.status(404).json({ error: 'Not found' })
+      const result = await serializedForReview(id, async () => await db.reviewsCollection.update(
+        { _id: id, likedBy: { $ne: email } },
+        { $inc: { likesCount: 1 }, $push: { likedBy: email } }
+      ))
+      if (result.modified === 0) {
+        const exists = await db.reviewsCollection.count({ _id: id })
+        return exists ? res.status(403).json({ error: 'Not allowed' }) : res.status(404).json({ error: 'Not found' })
       }
-
-      const likedBy = review.likedBy
-      if (likedBy.includes(user.data.email)) {
-        return res.status(403).json({ error: 'Not allowed' })
-      }
-
-      await db.reviewsCollection.update(
-        { _id: id },
-        { $inc: { likesCount: 1 } }
-      )
-
-      // Artificial wait for timing attack challenge
-      await sleep(150)
-      try {
-        const updatedReview: Review = await db.reviewsCollection.findOne({ _id: id })
-        const updatedLikedBy = updatedReview.likedBy
-        updatedLikedBy.push(user.data.email)
-
-        const count = updatedLikedBy.filter(email => email === user.data.email).length
-        challengeUtils.solveIf(challenges.timingAttackChallenge, () => count > 2)
-
-        const result = await db.reviewsCollection.update(
-          { _id: id },
-          { $set: { likedBy: updatedLikedBy } }
-        )
-        res.json(result)
-      } catch (err) {
-        res.status(500).json(err)
-      }
+      res.json(result)
     } catch (err) {
       res.status(400).json({ error: 'Wrong Params' })
     }
