@@ -36,6 +36,10 @@ export function placeOrder () {
       .then(async (basket: BasketModel | null) => {
         if (basket != null) {
           const customer = security.authenticatedUsers.from(req)
+          if (!security.isBasketOwner(basket, customer)) {
+            res.status(403).json({ status: 'error', message: 'Not allowed to check out this basket.' })
+            return
+          }
           const email = customer ? customer.data ? customer.data.email : '' : ''
           const orderId = security.hash(email).slice(0, 4) + '-' + utils.randomHexString(16)
           const pdfFile = `order_${orderId}.pdf`
@@ -48,7 +52,7 @@ export function placeOrder () {
             void (async () => {
               try {
                 void basket.update({ coupon: null })
-                await BasketItemModel.destroy({ where: { BasketId: id } })
+                await BasketItemModel.destroy({ where: { BasketId: basket.id } })
                 res.json({ orderConfirmation: orderId })
               } catch (error: unknown) {
                 next(error)

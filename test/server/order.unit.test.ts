@@ -40,9 +40,31 @@ void describe('order', () => {
     assert.match(err.message, /Basket with id=1 does not exist/)
   })
 
+  void it('should respond 403 without side effects if basket belongs to another user', async () => {
+    const basket = { id: 1, UserId: 2, Products: [{ BasketItem: { ProductId: 1, quantity: 1 }, price: 10, deluxePrice: 5, name: 'Product 1', id: 1 }], update: mock.fn() }
+    mock.method(BasketModel, 'findOne', async () => basket)
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
+    const quantityLookup = mock.method(QuantityModel, 'findOne', async () => null)
+    const destroy = mock.method(BasketItemModel, 'destroy', async () => 1)
+
+    const p = new Promise((resolve) => {
+      res.json = mock.fn(() => { resolve(undefined) })
+    })
+
+    placeOrder()(req, res, next)
+    await p
+
+    assert.equal(res.status.mock.calls[0].arguments[0], 403)
+    assert.equal(quantityLookup.mock.callCount(), 0)
+    assert.equal(destroy.mock.callCount(), 0)
+    assert.equal(basket.update.mock.callCount(), 0)
+    assert.equal(next.mock.callCount(), 0)
+  })
+
   void it('should call next with error if QuantityModel.findOne fails', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [{
         BasketItem: { ProductId: 1, quantity: 1 },
         price: 10,
@@ -53,7 +75,7 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     const error = new Error('Quantity error')
     mock.method(QuantityModel, 'findOne', async () => { throw error })
 
@@ -70,6 +92,7 @@ void describe('order', () => {
   void it('should call next with error if QuantityModel.update fails', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [{
         BasketItem: { ProductId: 1, quantity: 1 },
         price: 10,
@@ -80,7 +103,7 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     const error = new Error('Quantity update error')
     mock.method(QuantityModel, 'update', async () => { throw error })
@@ -98,6 +121,7 @@ void describe('order', () => {
   void it('should call next with error if WalletModel.decrement fails', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [{
         BasketItem: { ProductId: 1, quantity: 1 },
         price: 100,
@@ -108,7 +132,7 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
@@ -130,6 +154,7 @@ void describe('order', () => {
   void it('should call next with error if WalletModel.increment fails', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [{
         BasketItem: { ProductId: 1, quantity: 1 },
         price: 10,
@@ -141,7 +166,7 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
@@ -161,12 +186,13 @@ void describe('order', () => {
   void it('should call next with error if DeliveryModel.findOne fails', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [],
       update: mock.fn(),
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     req.body.orderDetails = { deliveryMethodId: 1 }
     const error = new Error('Delivery error')
     mock.method(DeliveryModel, 'findOne', async () => { throw error })
@@ -184,12 +210,13 @@ void describe('order', () => {
   void it('should call next with error if ordersCollection.insert fails', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [],
       update: mock.fn(),
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     const error = new Error('Insert error')
     mock.method(db.ordersCollection, 'insert', async () => { throw error })
 
@@ -206,12 +233,13 @@ void describe('order', () => {
   void it('should call next with error if BasketItemModel.destroy fails', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [],
       update: mock.fn(async () => {}),
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     const error = new Error('Destroy error')
     mock.method(BasketItemModel, 'destroy', async () => { throw error })
     mock.method(db.ordersCollection, 'insert', async () => {})
@@ -233,12 +261,13 @@ void describe('order', () => {
 
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [],
       update: mock.fn(async () => {}),
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(db.ordersCollection, 'insert', async () => {})
     mock.method(BasketItemModel, 'destroy', async () => {})
     mock.method(WalletModel, 'increment', async () => {})
@@ -256,6 +285,7 @@ void describe('order', () => {
   void it('should call next with error if wallet balance is insufficient', async () => {
     const basket = {
       id: 1,
+      UserId: 1,
       Products: [{
         BasketItem: { ProductId: 1, quantity: 1 },
         price: 100,
@@ -266,7 +296,7 @@ void describe('order', () => {
       update: mock.fn()
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
     mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1

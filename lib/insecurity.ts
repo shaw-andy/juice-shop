@@ -90,6 +90,11 @@ export const authenticatedUsers: IAuthenticatedUsers = {
   }
 }
 
+export const isBasketOwner = (basket: { UserId?: number | null }, user?: ResponseWithUser) => {
+  const userId = user?.data?.id
+  return userId != null && basket.UserId != null && Number(basket.UserId) === Number(userId)
+}
+
 export const userEmailFrom = ({ headers }: any) => {
   return headers ? headers['x-user-email'] : undefined
 }
