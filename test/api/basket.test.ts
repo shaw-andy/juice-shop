@@ -166,12 +166,12 @@ void describe('/rest/basket/:id/checkout', () => {
   })
 
   void describe('error cases', () => {
-    void it('should return 500 if QuantityModel.findOne fails during checkout', async (t) => {
+    void it('should return 500 if QuantityModel.update fails during checkout', async (t) => {
       const { token } = await login(app, { email: 'bjoern.kimminich@gmail.com', password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI=' })
       const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
       await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: 4, ProductId: 1, quantity: 1 })
 
-      t.mock.method(QuantityModel, 'findOne', () => { throw new Error('Quantity error') })
+      t.mock.method(QuantityModel, 'update', () => { throw new Error('Quantity error') })
       const res = await request(app).post('/rest/basket/4/checkout').set(authHeader)
       assert.equal(res.status, 500)
       assert.match(res.text, /Quantity error/)

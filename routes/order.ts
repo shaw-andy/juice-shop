@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import config from 'config'
+import { Op, literal } from 'sequelize'
 import { type Request, type Response, type NextFunction } from 'express'
 
 import { challenges, products } from '../data/datacache'
@@ -29,6 +30,62 @@ interface Product {
   bonus: number
 }
 
+interface OrderLine {
+  basketItemId: number
+  productId: number
+  quantity: number
+  product: Product
+}
+
+class CheckoutRejected extends Error {
+  constructor (readonly status: number, message: string) {
+    super(message)
+  }
+}
+
+// SQLite allows one writer, and an in-memory database shares a single connection
+// between all transactions, so checkout claims must not run concurrently.
+let checkoutQueue: Promise<unknown> = Promise.resolve()
+async function serializeCheckout<T> (task: () => Promise<T>): Promise<T> {
+  const run = checkoutQueue.then(task, task)
+  checkoutQueue = run.catch(() => {})
+  return await run
+}
+
+async function claimBasket (basket: BasketModel, lines: OrderLine[], walletCharge: number | null, totalPoints: number, req: Request) {
+  const sequelize = BasketItemModel.sequelize
+  if (sequelize == null) throw new Error('Database is not initialized.')
+  await serializeCheckout(async () => {
+    await sequelize.transaction(async (transaction) => {
+      const removed = await BasketItemModel.destroy({ where: { BasketId: basket.id, id: lines.map(line => line.basketItemId) }, transaction })
+      if (removed !== lines.length) {
+        throw new CheckoutRejected(409, req.__('This basket has already been checked out.'))
+      }
+      for (const line of lines) {
+        if (!Number.isInteger(line.quantity)) throw new Error('Invalid basket item quantity.')
+        const [updated] = await QuantityModel.update(
+          { quantity: literal(`quantity - (${line.quantity})`) },
+          { where: { ProductId: line.productId, quantity: { [Op.gte]: line.quantity } }, transaction }
+        )
+        if (updated !== 1 && await QuantityModel.count({ where: { ProductId: line.productId }, transaction }) > 0) {
+          throw new CheckoutRejected(400, req.__('We are out of stock! Sorry for the inconvenience.'))
+        }
+      }
+      if (req.body.UserId) {
+        if (walletCharge !== null) {
+          const wallet = await WalletModel.findOne({ where: { UserId: req.body.UserId }, transaction })
+          if ((wallet == null) || wallet.balance < walletCharge) {
+            throw new Error('Insufficient wallet balance.')
+          }
+          await WalletModel.decrement({ balance: walletCharge }, { where: { UserId: req.body.UserId }, transaction })
+        }
+        await WalletModel.increment({ balance: totalPoints }, { where: { UserId: req.body.UserId }, transaction })
+      }
+      await basket.update({ coupon: null }, { transaction })
+    })
+  })
+}
+
 export function placeOrder () {
   return (req: Request, res: Response, next: NextFunction) => {
     const id = req.params.id
@@ -39,51 +96,14 @@ export function placeOrder () {
           const email = customer ? customer.data ? customer.data.email : '' : ''
           const orderId = security.hash(email).slice(0, 4) + '-' + utils.randomHexString(16)
           const pdfFile = `order_${orderId}.pdf`
-          const { default: PDFDocument } = await import('pdfkit')
-          const doc = new PDFDocument()
           const date = new Date().toJSON().slice(0, 10)
-          const fileWriter = doc.pipe(fs.createWriteStream(path.join('ftp/', pdfFile)))
 
-          fileWriter.on('finish', () => {
-            void (async () => {
-              try {
-                void basket.update({ coupon: null })
-                await BasketItemModel.destroy({ where: { BasketId: id } })
-                res.json({ orderConfirmation: orderId })
-              } catch (error: unknown) {
-                next(error)
-              }
-            })()
-          })
-
-          doc.font('Times-Roman').fontSize(40).text(config.get<string>('application.name'), { align: 'center' })
-          doc.moveTo(70, 115).lineTo(540, 115).stroke()
-          doc.moveTo(70, 120).lineTo(540, 120).stroke()
-          doc.fontSize(20).moveDown()
-          doc.font('Times-Roman').fontSize(20).text(req.__('Order Confirmation'), { align: 'center' })
-          doc.fontSize(20).moveDown()
-          doc.font('Times-Roman').fontSize(15).text(`${req.__('Customer')}: ${email}`, { align: 'left' })
-          doc.font('Times-Roman').fontSize(15).text(`${req.__('Order')} #: ${orderId}`, { align: 'left' })
-          doc.moveDown()
-          doc.font('Times-Roman').fontSize(15).text(`${req.__('Date')}: ${date}`, { align: 'left' })
-          doc.moveDown()
-          doc.moveDown()
           let totalPrice = 0
-          const basketProducts: Product[] = []
+          const lines: OrderLine[] = []
           let totalPoints = 0
           for (const { BasketItem, price, deluxePrice, name, id } of basket.Products ?? []) {
             if (BasketItem != null) {
               challengeUtils.solveIf(challenges.christmasSpecialChallenge, () => { return BasketItem.ProductId === products.christmasSpecial.id })
-              try {
-                const quantityRow = await QuantityModel.findOne({ where: { ProductId: BasketItem.ProductId } })
-                if (quantityRow) {
-                  const newQuantity = quantityRow.quantity - BasketItem.quantity
-                  await QuantityModel.update({ quantity: newQuantity }, { where: { ProductId: BasketItem.ProductId } })
-                }
-              } catch (error: unknown) {
-                next(error)
-                return
-              }
               let itemPrice: number
               if (security.isDeluxe(req)) {
                 itemPrice = deluxePrice
@@ -100,20 +120,15 @@ export function placeOrder () {
                 total: itemTotal,
                 bonus: itemBonus
               }
-              basketProducts.push(product)
-              doc.text(`${BasketItem.quantity}x ${req.__(name)} ${req.__('ea.')} ${itemPrice} = ${itemTotal}¤`)
-              doc.moveDown()
+              lines.push({ basketItemId: BasketItem.id, productId: BasketItem.ProductId, quantity: BasketItem.quantity, product })
               totalPrice += itemTotal
               totalPoints += itemBonus
             }
           }
-          doc.moveDown()
           const discount = calculateApplicableDiscount(basket, req) ?? 0
           let discountAmount = '0'
           if (discount > 0) {
             discountAmount = (totalPrice * (discount / 100)).toFixed(2)
-            doc.text(discount + '% discount from coupon: -' + discountAmount + '¤')
-            doc.moveDown()
             totalPrice -= parseFloat(discountAmount)
           }
           const deliveryMethod = {
@@ -131,6 +146,50 @@ export function placeOrder () {
           }
           const deliveryAmount = security.isDeluxe(req) ? deliveryMethod.deluxePrice : deliveryMethod.price
           totalPrice += deliveryAmount
+
+          const payingFromWallet = req.body.orderDetails && req.body.orderDetails.paymentId === 'wallet'
+          try {
+            await claimBasket(basket, lines, payingFromWallet ? totalPrice : null, totalPoints, req)
+          } catch (error: unknown) {
+            if (error instanceof CheckoutRejected) {
+              res.status(error.status).json({ error: error.message })
+            } else {
+              next(error)
+            }
+            return
+          }
+
+          challengeUtils.solveIf(challenges.negativeOrderChallenge, () => { return totalPrice < 0 })
+
+          const { default: PDFDocument } = await import('pdfkit')
+          const doc = new PDFDocument()
+          const fileWriter = doc.pipe(fs.createWriteStream(path.join('ftp/', pdfFile)))
+
+          fileWriter.on('finish', () => {
+            res.json({ orderConfirmation: orderId })
+          })
+
+          doc.font('Times-Roman').fontSize(40).text(config.get<string>('application.name'), { align: 'center' })
+          doc.moveTo(70, 115).lineTo(540, 115).stroke()
+          doc.moveTo(70, 120).lineTo(540, 120).stroke()
+          doc.fontSize(20).moveDown()
+          doc.font('Times-Roman').fontSize(20).text(req.__('Order Confirmation'), { align: 'center' })
+          doc.fontSize(20).moveDown()
+          doc.font('Times-Roman').fontSize(15).text(`${req.__('Customer')}: ${email}`, { align: 'left' })
+          doc.font('Times-Roman').fontSize(15).text(`${req.__('Order')} #: ${orderId}`, { align: 'left' })
+          doc.moveDown()
+          doc.font('Times-Roman').fontSize(15).text(`${req.__('Date')}: ${date}`, { align: 'left' })
+          doc.moveDown()
+          doc.moveDown()
+          for (const { product } of lines) {
+            doc.text(`${product.quantity}x ${product.name} ${req.__('ea.')} ${product.price} = ${product.total}¤`)
+            doc.moveDown()
+          }
+          doc.moveDown()
+          if (discount > 0) {
+            doc.text(discount + '% discount from coupon: -' + discountAmount + '¤')
+            doc.moveDown()
+          }
           doc.text(`${req.__('Delivery Price')}: ${deliveryAmount.toFixed(2)}¤`)
           doc.moveDown()
           doc.font('Helvetica-Bold').fontSize(20).text(`${req.__('Total Price')}: ${totalPrice.toFixed(2)}¤`)
@@ -141,26 +200,6 @@ export function placeOrder () {
           doc.moveDown()
           doc.font('Times-Roman').fontSize(15).text(req.__('Thank you for your order!'))
 
-          challengeUtils.solveIf(challenges.negativeOrderChallenge, () => { return totalPrice < 0 })
-
-          if (req.body.UserId) {
-            if (req.body.orderDetails && req.body.orderDetails.paymentId === 'wallet') {
-              const wallet = await WalletModel.findOne({ where: { UserId: req.body.UserId } })
-              if ((wallet != null) && wallet.balance >= totalPrice) {
-                await WalletModel.decrement({ balance: totalPrice }, { where: { UserId: req.body.UserId } })
-              } else {
-                next(new Error('Insufficient wallet balance.'))
-                return
-              }
-            }
-            try {
-              await WalletModel.increment({ balance: totalPoints }, { where: { UserId: req.body.UserId } })
-            } catch (error: unknown) {
-              next(error)
-              return
-            }
-          }
-
           db.ordersCollection.insert({
             promotionalAmount: discountAmount,
             paymentId: req.body.orderDetails ? req.body.orderDetails.paymentId : null,
@@ -169,7 +208,7 @@ export function placeOrder () {
             delivered: false,
             email: (email ? email.replace(/[aeiou]/gi, '*') : undefined),
             totalPrice,
-            products: basketProducts,
+            products: lines.map(line => line.product),
             bonus: totalPoints,
             deliveryPrice: deliveryAmount,
             eta: deliveryMethod.eta.toString()
