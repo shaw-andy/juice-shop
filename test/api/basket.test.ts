@@ -122,6 +122,12 @@ void describe('/rest/basket/:id', () => {
   })
 })
 
+async function savedCardPayment (header: { Authorization: string }) {
+  const cards = await request(app).get('/api/Cards').set(header)
+  assert.equal(cards.status, 200)
+  return { orderDetails: { paymentId: cards.body.data[0].id } }
+}
+
 void describe('/rest/basket/:id/checkout', () => {
   void it('POST placing an order for a basket is not allowed via public API', async () => {
     const res = await request(app).post('/rest/basket/1/checkout')
@@ -129,7 +135,7 @@ void describe('/rest/basket/:id/checkout', () => {
   })
 
   void it('POST placing an order for an existing basket returns orderId', async () => {
-    const res = await request(app).post('/rest/basket/1/checkout').set(authHeader)
+    const res = await request(app).post('/rest/basket/1/checkout').set(authHeader).send(await savedCardPayment(authHeader))
     assert.equal(res.status, 200)
     assert.ok(res.body.orderConfirmation !== undefined)
   })
@@ -147,7 +153,7 @@ void describe('/rest/basket/:id/checkout', () => {
       .send({ BasketId: 2, ProductId: 10, quantity: -100 })
     assert.equal(itemRes.status, 200)
 
-    const res = await request(app).post('/rest/basket/3/checkout').set(authHeader)
+    const res = await request(app).post('/rest/basket/3/checkout').set(authHeader).send(await savedCardPayment(authHeader))
     assert.equal(res.status, 200)
     assert.ok(res.body.orderConfirmation !== undefined)
   })
@@ -160,7 +166,7 @@ void describe('/rest/basket/:id/checkout', () => {
     assert.ok(couponRes.headers['content-type']?.includes('application/json'))
     assert.equal(couponRes.body.discount, 99)
 
-    const res = await request(app).post('/rest/basket/2/checkout').set(authHeader)
+    const res = await request(app).post('/rest/basket/2/checkout').set(authHeader).send(await savedCardPayment(authHeader))
     assert.equal(res.status, 200)
     assert.ok(res.body.orderConfirmation !== undefined)
   })
@@ -171,17 +177,18 @@ void describe('/rest/basket/:id/checkout', () => {
       const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
       await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: 4, ProductId: 1, quantity: 1 })
 
+      const payment = await savedCardPayment(authHeader)
       t.mock.method(QuantityModel, 'findOne', () => { throw new Error('Quantity error') })
-      const res = await request(app).post('/rest/basket/4/checkout').set(authHeader)
+      const res = await request(app).post('/rest/basket/4/checkout').set(authHeader).send(payment)
       assert.equal(res.status, 500)
       assert.match(res.text, /Quantity error/)
     })
 
-    void it('should return 500 if WalletModel.findOne fails during checkout', async (t) => {
+    void it('should return 500 if the wallet debit fails during checkout', async (t) => {
       const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
       const adminAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
       await request(app).post('/api/BasketItems').set(adminAuthHeader).send({ BasketId: 1, ProductId: 1, quantity: 1 })
-      t.mock.method(WalletModel, 'findOne', () => { throw new Error('Wallet error') })
+      t.mock.method(WalletModel, 'update', () => { throw new Error('Wallet error') })
 
       const res = await request(app).post('/rest/basket/1/checkout').set(adminAuthHeader).send({ orderDetails: { paymentId: 'wallet' }, UserId: 1 })
       assert.equal(res.status, 500)
@@ -193,8 +200,9 @@ void describe('/rest/basket/:id/checkout', () => {
       const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
       await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: 1, ProductId: 1, quantity: 1 })
 
+      const payment = await savedCardPayment(authHeader)
       t.mock.method(db.ordersCollection, 'insert', async () => { throw new Error('Insert error') })
-      const res = await request(app).post('/rest/basket/1/checkout').set(authHeader)
+      const res = await request(app).post('/rest/basket/1/checkout').set(authHeader).send(payment)
       assert.equal(res.status, 500)
       assert.match(res.text, /Insert error/)
     })
