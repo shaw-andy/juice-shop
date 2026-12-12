@@ -96,7 +96,7 @@ describe('Accounting inventory with a missing stock row', () => {
     await TestBed.compileComponents()
   })
 
-  function renderInventory (products: Array<{ id: number, name: string, price: number }>, quantities: Array<{ id: number, ProductId: number, quantity: number }>): ComponentFixture<AccountingComponent> {
+  function renderInventory (products: { id: number, name: string, price: number }[], quantities: { id: number, ProductId: number, quantity: number }[]): ComponentFixture<AccountingComponent> {
     productService.search.mockReturnValue(of(products))
     quantityService.getAll.mockReturnValue(of(quantities))
     const fixture = TestBed.createComponent(AccountingComponent)
