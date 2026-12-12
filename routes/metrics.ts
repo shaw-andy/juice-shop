@@ -70,11 +70,37 @@ export function observeRequestMetricsMiddleware () {
   }
 }
 
+// Label values are kept in memory forever, so client-supplied MIME types must map onto a fixed set
+const knownFileTypes = new Set([
+  'application/pdf',
+  'application/xml',
+  'text/xml',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/yaml',
+  'application/x-yaml',
+  'text/yaml',
+  'text/x-yaml',
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/gif',
+  'image/svg+xml',
+  'image/webp',
+  'application/octet-stream'
+])
+
+export function fileTypeLabel (mimetype: unknown): string {
+  const normalized = typeof mimetype === 'string' ? mimetype.split(';')[0].trim().toLowerCase() : ''
+  return knownFileTypes.has(normalized) ? normalized : 'other'
+}
+
 export function observeFileUploadMetricsMiddleware () {
   return ({ file }: Request, res: Response, next: NextFunction) => {
     onFinished(res, () => {
       if (file != null) {
-        res.statusCode < 400 ? fileUploadsCountMetric.labels(file.mimetype).inc() : fileUploadErrorsMetric.labels(file.mimetype).inc()
+        const fileType = fileTypeLabel(file.mimetype)
+        res.statusCode < 400 ? fileUploadsCountMetric.labels(fileType).inc() : fileUploadErrorsMetric.labels(fileType).inc()
       }
     })
     next()
