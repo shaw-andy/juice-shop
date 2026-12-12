@@ -50,9 +50,18 @@ export class KeysService {
     )
   }
 
-  verifyNFTWallet (walletAddress: string) {
+  nftMintNonce () {
+    return this.http.get(this.host + '/nftMintNonce').pipe(
+      map((response: any) => response),
+      catchError((err) => {
+        throw err
+      })
+    )
+  }
+
+  verifyNFTWallet (walletAddress: string, nonce: string, signature: string) {
     const endpoint = this.host + '/walletNFTVerify'
-    const params = { walletAddress }
+    const params = { walletAddress, nonce, signature }
     return this.http.post(endpoint, params).pipe(
       map((response: any) => response),
       catchError((err) => {
@@ -61,9 +70,18 @@ export class KeysService {
     )
   }
 
-  walletAddressSend (walletAddress: string) {
+  walletExploitNonce () {
+    return this.http.get(this.host + '/walletExploitNonce').pipe(
+      map((response: any) => response),
+      catchError((err) => {
+        throw err
+      })
+    )
+  }
+
+  walletAddressSend (walletAddress: string, nonce: string, signature: string) {
     const endpoint = this.host + '/walletExploitAddress'
-    const params = { walletAddress }
+    const params = { walletAddress, nonce, signature }
     return this.http.post(endpoint, params).pipe(
       map((response: any) => response),
       catchError((err) => {

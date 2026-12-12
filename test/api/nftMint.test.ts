@@ -7,9 +7,16 @@ import { describe, it, before, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
+import { Wallet } from 'ethers/wallet'
 import { createTestApp } from './helpers/setup'
 
 let app: Express
+
+async function signedVerification (wallet: Wallet) {
+  const { body } = await request(app).get('/rest/web3/nftMintNonce')
+  const signature = await wallet.signMessage(`nftMintChallenge\n${body.nonce}\n${wallet.address}`)
+  return { walletAddress: wallet.address, nonce: body.nonce, signature }
+}
 
 const skipReason = process.env.ALCHEMY_API_KEY ? undefined : 'ALCHEMY_API_KEY not set'
 
@@ -61,7 +68,7 @@ void describe('Web3 NFT Minting', () => {
       assert.equal(res.status, 200)
       assert.ok(res.headers['content-type']?.includes('application/json'))
       assert.equal(res.body.success, false)
-      assert.equal(res.body.message, 'Wallet did not mint the NFT')
+      assert.equal(res.body.message, 'Wallet ownership could not be verified')
     })
 
     void it('POST invalid wallet address fails to solve minting challenge', async () => {
@@ -72,11 +79,42 @@ void describe('Web3 NFT Minting', () => {
       assert.equal(res.status, 200)
       assert.ok(res.headers['content-type']?.includes('application/json'))
       assert.equal(res.body.success, false)
+      assert.equal(res.body.message, 'Wallet ownership could not be verified')
+    })
+
+    void it('POST unsigned minted wallet address fails to solve minting challenge', async () => {
+      const wallet = Wallet.createRandom()
+      const originalHas = Set.prototype.has
+      mock.method(Set.prototype, 'has', function (this: any, val: any) {
+        if (val === wallet.address) return true
+        return originalHas.call(this, val)
+      })
+
+      const res = await request(app)
+        .post('/rest/web3/walletNFTVerify')
+        .send({ walletAddress: wallet.address })
+
+      assert.equal(res.status, 200)
+      assert.equal(res.body.success, false)
+      assert.equal(res.body.message, 'Wallet ownership could not be verified')
+
+      mock.restoreAll()
+    })
+
+    void it('POST signed wallet address that did not mint fails to solve minting challenge', async () => {
+      const res = await request(app)
+        .post('/rest/web3/walletNFTVerify')
+        .send(await signedVerification(Wallet.createRandom()))
+
+      assert.equal(res.status, 200)
+      assert.equal(res.body.success, false)
       assert.equal(res.body.message, 'Wallet did not mint the NFT')
     })
 
-    void it('POST minted wallet address successfully solves minting challenge', async () => {
-      const testAddress = '0x1234567890123456789012345678901234567890'
+    void it('POST signed minted wallet address successfully solves minting challenge', async () => {
+      const wallet = Wallet.createRandom()
+      const testAddress = wallet.address
+      const verification = await signedVerification(wallet)
       const originalHas = Set.prototype.has
       const originalDelete = Set.prototype.delete
       mock.method(Set.prototype, 'has', function (this: any, val: any) {
@@ -90,7 +128,7 @@ void describe('Web3 NFT Minting', () => {
 
       const res = await request(app)
         .post('/rest/web3/walletNFTVerify')
-        .send({ walletAddress: testAddress })
+        .send(verification)
 
       assert.equal(res.status, 200)
       assert.ok(res.headers['content-type']?.includes('application/json'))
@@ -101,7 +139,9 @@ void describe('Web3 NFT Minting', () => {
     })
 
     void it('POST leads to 500 error if check fails', async () => {
-      const testAddress = '0x500'
+      const wallet = Wallet.createRandom()
+      const testAddress = wallet.address
+      const verification = await signedVerification(wallet)
       const originalHas = Set.prototype.has
       mock.method(Set.prototype, 'has', function (this: any, val: any) {
         if (val === testAddress) throw new Error('Mocked error')
@@ -110,7 +150,7 @@ void describe('Web3 NFT Minting', () => {
 
       const res = await request(app)
         .post('/rest/web3/walletNFTVerify')
-        .send({ walletAddress: testAddress })
+        .send(verification)
 
       assert.equal(res.status, 500)
       assert.ok(res.headers['content-type']?.includes('application/json'))

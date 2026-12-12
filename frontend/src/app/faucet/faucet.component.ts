@@ -8,6 +8,8 @@ import {
   nftABI
 } from '../../assets/public/ContractABIs'
 import { getDefaultProvider, ethers, type BigNumber } from 'ethers'
+import { from } from 'rxjs'
+import { switchMap } from 'rxjs/operators'
 import {
   createClient,
   connect,
@@ -287,7 +289,11 @@ export class FaucetComponent implements OnInit {
           this.nftMintText = translatedString
         })
         setTimeout(() => {
-          this.keysService.verifyNFTWallet(this.metamaskAddress).subscribe({
+          this.keysService.nftMintNonce().pipe(
+            switchMap(({ nonce }) => from(signer.signMessage(`nftMintChallenge\n${nonce}\n${this.metamaskAddress}`)).pipe(
+              switchMap((signature: string) => this.keysService.verifyNFTWallet(this.metamaskAddress, nonce, signature))
+            ))
+          ).subscribe({
             next:
             (response) => {
               if (response.success) {
