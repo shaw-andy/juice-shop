@@ -1,0 +1,10 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+test = "test"
+solc = "./solc_with_safemath.py"
+evm_version = "istanbul"
+optimizer = false
+allow_paths = ["../../.."]
+cache_path = "cache"
