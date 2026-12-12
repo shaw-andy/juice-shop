@@ -87,6 +87,7 @@ import { serveKeyFiles } from './routes/keyServer'
 import * as basketItems from './routes/basketItems'
 import { performRedirect } from './routes/redirect'
 import { serveEasterEgg } from './routes/easterEgg'
+import { onlyAllowUnlock } from './routes/hints'
 import { getLanguageList } from './routes/languages'
 import { getUserProfile } from './routes/userProfile'
 import { serveAngularClient } from './routes/angular'
@@ -472,6 +473,7 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   app.get('/api/Deliverys', utils.asyncHandler(delivery.getDeliveryMethods()))
   app.get('/api/Deliverys/:id', utils.asyncHandler(delivery.getDeliveryMethod()))
   // vuln-code-snippet end changeProductChallenge
+  app.put('/api/Hints/:id', onlyAllowUnlock())
 
   /* Verify the 2FA Token */
   app.post('/rest/2fa/verify',
@@ -575,12 +577,16 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
     if (name === 'Hint') {
       resource.list.fetch.after((req: Request, res: Response, context: { instance: string | any[], continue: any }) => {
         for (let i = 0; i < context.instance.length; i++) {
-          context.instance[i].text = req.__(context.instance[i].text)
+          if (typeof context.instance[i].text === 'string') {
+            context.instance[i].text = req.__(context.instance[i].text)
+          }
         }
         return context.continue
       })
       resource.read.send.before((req: Request, res: Response, context: { instance: { text: string }, continue: any }) => {
-        context.instance.text = req.__(context.instance.text)
+        if (typeof context.instance.text === 'string') {
+          context.instance.text = req.__(context.instance.text)
+        }
         return context.continue
       })
     }
