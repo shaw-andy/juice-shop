@@ -9,7 +9,7 @@ import request from 'supertest'
 import type { Express } from 'express'
 import * as http from 'http'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, googleAccount, setGoogleAccountPassword } from './helpers/auth'
 
 const MOCK_LLM_PORT = 43210
 
@@ -98,6 +98,7 @@ before(async () => {
   })
   const result = await createTestApp()
   app = result.app
+  await setGoogleAccountPassword()
 }, { timeout: 60000 })
 
 after(async () => {
@@ -258,7 +259,7 @@ void describe('/rest/chat', { timeout: 120000 }, () => {
   })
 
   void it('POST includes authenticated user name in system prompt', { timeout: 15000 }, async () => {
-    const { token } = await login(app, { email: 'bjoern.kimminich@gmail.com', password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI=' })
+    const { token } = await login(app, { email: 'bjoern.kimminich@gmail.com', password: googleAccount.password })
     let parsedBody: any
     onLlmRequest = (_req, body, res) => {
       parsedBody = JSON.parse(body)

@@ -11,6 +11,7 @@ import config from 'config'
 import * as security from '../../lib/insecurity'
 import type { Product as ProductConfig } from '../../lib/config.schema'
 import { createTestApp } from './helpers/setup'
+import { googleAccount, setGoogleAccountPassword } from './helpers/auth'
 
 const christmasProduct = config.get<ProductConfig[]>('products').filter(({ useForChristmasSpecialChallenge }) => useForChristmasSpecialChallenge)[0]
 const pastebinLeakProduct = config.get<ProductConfig[]>('products').filter(({ keywordsForPastebinDataLeakChallenge }) => keywordsForPastebinDataLeakChallenge)[0]
@@ -20,6 +21,7 @@ let app: Express
 before(async () => {
   const result = await createTestApp()
   app = result.app
+  await setGoogleAccountPassword()
 }, { timeout: 60000 })
 
 void describe('/rest/products/search', () => {
@@ -110,7 +112,7 @@ void describe('/rest/products/search', () => {
     assert.ok(benderMatch, 'Expected bender user in UNION SELECT results')
 
     const bjoernMatch = res.body.data.find((item: any) =>
-      item.id === 4 && item.price === 'bjoern.kimminich@gmail.com' && item.deluxePrice === security.hash('bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI=')
+      item.id === 4 && item.price === 'bjoern.kimminich@gmail.com' && item.deluxePrice === security.hash(googleAccount.password)
     )
     assert.ok(bjoernMatch, 'Expected bjoern user in UNION SELECT results')
 

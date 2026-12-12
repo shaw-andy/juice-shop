@@ -7,8 +7,15 @@ import request from 'supertest'
 import { generateSync } from 'otplib'
 import type { Express } from 'express'
 import * as security from '../../../lib/insecurity'
+import { UserModel } from '../../../models/user'
 
 const jsonHeader = { 'content-type': 'application/json' }
+
+export const googleAccount = { email: 'bjoern.kimminich@gmail.com', password: 'google-account-test-placeholder' }
+
+export async function setGoogleAccountPassword () {
+  await UserModel.update({ password: googleAccount.password }, { where: { email: googleAccount.email } })
+}
 
 export async function login (app: Express, { email, password, totpSecret }: { email: string, password: string, totpSecret?: string }) {
   const loginRes = await request(app)

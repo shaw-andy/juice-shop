@@ -118,7 +118,18 @@ const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start wea
     {
       tableName: 'Users',
       paranoid: true,
-      sequelize
+      sequelize,
+      validate: {
+        passwordNotDerivedFromEmail (this: User) {
+          const email = this.getDataValue('email')
+          const password = this.getDataValue('password')
+          if (!email || !password) return
+          const derived = Buffer.from(email.split('').reverse().join(''), 'latin1').toString('base64')
+          if (password === security.hash(derived)) {
+            throw new Error('Password must not be derived from the email address.')
+          }
+        }
+      }
     }
   )
 
