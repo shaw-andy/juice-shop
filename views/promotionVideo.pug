@@ -105,7 +105,8 @@ html(lang='en')
             var subtitle = document.getElementById('subtitle');
             var track = video.addTextTrack('subtitles', subtitle.dataset.label, subtitle.dataset.lang);
             track.mode = "showing";
-            quick_and_dirty_vtt_or_srt_parser(subtitle.innerHTML).map(function(cue) {
+            var subtitleText = new DOMParser().parseFromString(subtitle.textContent, 'text/html').documentElement.textContent;
+            quick_and_dirty_vtt_or_srt_parser(subtitleText).map(function(cue) {
             track.addCue(cue);
             });
             }
