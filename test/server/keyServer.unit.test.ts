@@ -24,7 +24,8 @@ void describe('keyServer', () => {
     serveKeyFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /encryptionkeys[/\\]test.file/)
+    assert.equal(res.sendFile.mock.calls[0].arguments[0], 'test.file')
+    assert.match(res.sendFile.mock.calls[0].arguments[1].root, /encryptionkeys$/)
   })
 
   void it('should raise error for slashes in filename', () => {
