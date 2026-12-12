@@ -23,7 +23,6 @@ export interface Notification {
   key: string
   name: string
   challenge: string
-  flag: string
   hidden: boolean
   isRestore: boolean
   codingChallenge?: boolean
