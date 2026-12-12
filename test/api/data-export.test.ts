@@ -12,6 +12,7 @@ import path from 'node:path'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
 import { MemoryModel } from '../../models/memory'
+import { ImageCaptchaModel } from '../../models/imageCaptcha'
 import * as db from '../../data/mongodb'
 
 let app: Express
@@ -20,6 +21,12 @@ before(async () => {
   const result = await createTestApp()
   app = result.app
 }, { timeout: 60000 })
+
+async function latestImageCaptchaAnswer () {
+  const captcha = await ImageCaptchaModel.findOne({ order: [['id', 'DESC']] })
+  assert.ok(captcha)
+  return captcha.answer
+}
 
 void describe('/rest/user/data-export', () => {
   void it('Export data without authentication is rejected', async () => {
@@ -120,7 +127,7 @@ void describe('/rest/user/data-export', () => {
     const res = await request(app)
       .post('/rest/user/data-export')
       .set(authHeader)
-      .send({ answer: captchaRes.body.answer, format: 1 })
+      .send({ answer: await latestImageCaptchaAnswer(), format: 1 })
 
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
@@ -230,7 +237,7 @@ void describe('/rest/user/data-export', () => {
     const res = await request(app)
       .post('/rest/user/data-export')
       .set(authHeader)
-      .send({ answer: captchaRes.body.answer, format: 1 })
+      .send({ answer: await latestImageCaptchaAnswer(), format: 1 })
 
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
@@ -261,7 +268,7 @@ void describe('/rest/user/data-export', () => {
     const res = await request(app)
       .post('/rest/user/data-export')
       .set(authHeader)
-      .send({ answer: captchaRes.body.answer, format: 1 })
+      .send({ answer: await latestImageCaptchaAnswer(), format: 1 })
 
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
@@ -303,7 +310,7 @@ void describe('/rest/user/data-export', () => {
     const res = await request(app)
       .post('/rest/user/data-export')
       .set(authHeader)
-      .send({ answer: captchaRes.body.answer, format: 1 })
+      .send({ answer: await latestImageCaptchaAnswer(), format: 1 })
 
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
