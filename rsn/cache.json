@@ -728,24 +728,45 @@
 	},
 	"forgedReviewChallenge_1.ts": {
 		"added": [
-			6
+			4,
+			5,
+			6,
+			7,
+			8,
+			9,
+			12
 		],
 		"removed": [
-			6
+			7,
+			8
 		]
 	},
 	"forgedReviewChallenge_2_correct.ts": {
-		"added": [],
-		"removed": []
+		"added": [
+			4,
+			5,
+			6,
+			7,
+			8,
+			9,
+			12
+		],
+		"removed": [
+			6,
+			7,
+			8
+		]
 	},
 	"forgedReviewChallenge_3.ts": {
 		"added": [
+			4,
+			5,
 			6,
-			7
+			7,
+			8,
+			9
 		],
-		"removed": [
-			6
-		]
+		"removed": []
 	},
 	"iacLeakedKeyChallenge_1.tf": {
 		"added": [],
@@ -876,35 +897,26 @@
 	},
 	"noSqlReviewsChallenge_1.ts": {
 		"added": [
-			6
+			5
 		],
 		"removed": [
-			4,
-			6,
-			8,
-			9,
-			6
+			5
 		]
 	},
 	"noSqlReviewsChallenge_2.ts": {
 		"added": [
-			6
+			4,
+			5,
+			6,
+			7,
+			8,
+			9
 		],
-		"removed": [
-			6
-		]
+		"removed": []
 	},
 	"noSqlReviewsChallenge_3_correct.ts": {
-		"added": [
-			6
-		],
-		"removed": [
-			4,
-			6,
-			8,
-			9,
-			6
-		]
+		"added": [],
+		"removed": []
 	},
 	"redirectChallenge_1.ts": {
 		"added": [],
