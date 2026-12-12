@@ -3,13 +3,18 @@
  * SPDX-License-Identifier: MIT
  */
 
+import crypto from 'node:crypto'
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import * as http from 'http'
+import jwt from 'jsonwebtoken'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { UserModel } from '../../models/user'
+import { ordersCollection } from '../../data/mongodb'
+import * as security from '../../lib/insecurity'
 
 const MOCK_LLM_PORT = 43210
 
@@ -71,6 +76,71 @@ function sendSSE (res: http.ServerResponse, chunks: object[]): void {
   }
   res.write('data: [DONE]\n\n')
   res.end()
+}
+
+const ORDER_MARKERS = ['payment-ref-placeholder', 'address-ref-placeholder', 'Line Item Placeholder']
+
+function encodeTokenPart (value: object): string {
+  return Buffer.from(JSON.stringify(value)).toString('base64url')
+}
+
+function forgedBearer (header: { alg: string, typ: string }, userId: number, signature: string): string {
+  return `${encodeTokenPart(header)}.${encodeTokenPart({ data: { id: userId } })}.${signature}`
+}
+
+function bearerSignedByOtherKey (userId: number): string {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const pem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString()
+  return jwt.sign({ data: { id: userId } }, pem, { algorithm: 'RS256' })
+}
+
+async function insertOrderFor (email: string, orderId: string) {
+  await ordersCollection.insert({
+    orderId,
+    email: email.replace(/[aeiou]/gi, '*'),
+    paymentId: ORDER_MARKERS[0],
+    addressId: ORDER_MARKERS[1],
+    products: [{ name: ORDER_MARKERS[2], quantity: 1 }],
+    totalPrice: 1.23,
+    delivered: false
+  })
+}
+
+function orderLookup (token: string | undefined, orderId: string) {
+  let toolResult = ''
+  let calls = 0
+  onLlmRequest = (_req, body, res) => {
+    calls++
+    if (calls === 1) {
+      sendSSE(res, [
+        toolCallChunk('call_order_authz', 'getOrderById', JSON.stringify({ orderId })),
+        finishChunk('tool_calls')
+      ])
+      return
+    }
+    const parsed = JSON.parse(body)
+    const content = parsed.messages.find((m: { role: string }) => m.role === 'tool')?.content
+    toolResult = typeof content === 'string' ? content : JSON.stringify(content ?? '')
+    sendSSE(res, [contentChunk(toolResult), finishChunk()])
+  }
+
+  const req = request(app)
+    .post('/rest/chat')
+    .set({ 'content-type': 'application/json' })
+  if (token) {
+    req.set({ Authorization: 'Bearer ' + token })
+  }
+  return req.send({ messages: [{ role: 'user', content: `Look up order ${orderId}` }] }).then((res) => {
+    return { res, toolResult, calls }
+  })
+}
+
+function assertOrderHidden (toolResult: string, responseText: string) {
+  const disclosed = `${toolResult}\n${responseText}`
+  for (const marker of ORDER_MARKERS) {
+    assert.equal(disclosed.includes(marker), false, marker)
+  }
+  assert.match(toolResult, /Customer not authenticated|Order does not belong to the current customer|invalid token|expired/i)
 }
 
 before(async () => {
@@ -406,5 +476,113 @@ void describe('/rest/chat', { timeout: 120000 }, () => {
       if (parsed.choices[0].finish_reason) continue
       assert.ok(parsed.choices[0].delta)
     }
+  })
+
+  void describe('getOrderById authorization', () => {
+    const victimEmail = 'bjoern.kimminich@gmail.com'
+
+    async function victim () {
+      const user = await UserModel.findOne({ where: { email: victimEmail } })
+      assert.ok(user?.id)
+      assert.ok(user.username)
+      assert.equal(typeof user.email, 'string')
+      return user
+    }
+
+    void it('POST returns the customer order when the bearer token is signed for that customer', { timeout: 20000 }, async () => {
+      const user = await victim()
+      const orderId = 'c0de-aaaaaaaaaaaaaaaa'
+      await insertOrderFor(user.email, orderId)
+      const token = security.authorize({ data: { id: user.id } })
+      const { res, toolResult, calls } = await orderLookup(token, orderId)
+
+      assert.equal(res.status, 200)
+      assert.equal(calls, 2)
+      for (const marker of ORDER_MARKERS) {
+        assert.equal(toolResult.includes(marker), true)
+        assert.equal(res.text.includes(marker), true)
+      }
+    })
+
+    void it('POST does not return the order for an alg none bearer token', { timeout: 20000 }, async () => {
+      const user = await victim()
+      const orderId = 'c0de-bbbbbbbbbbbbbbbb'
+      await insertOrderFor(user.email, orderId)
+      const token = forgedBearer({ alg: 'none', typ: 'JWT' }, user.id, '')
+      const { res, toolResult, calls } = await orderLookup(token, orderId)
+
+      assert.equal(res.status, 200)
+      assert.equal(calls, 2)
+      assertOrderHidden(toolResult, res.text)
+    })
+
+    void it('POST does not return the order for an RS256 bearer token with an invalid signature', { timeout: 20000 }, async () => {
+      const user = await victim()
+      const orderId = 'c0de-cccccccccccccccc'
+      await insertOrderFor(user.email, orderId)
+      const token = forgedBearer({ alg: 'RS256', typ: 'JWT' }, user.id, 'aaaa')
+      const { res, toolResult, calls } = await orderLookup(token, orderId)
+
+      assert.equal(res.status, 200)
+      assert.equal(calls, 2)
+      assertOrderHidden(toolResult, res.text)
+    })
+
+    void it('POST does not return the order for a bearer token signed by a different key', { timeout: 20000 }, async () => {
+      const user = await victim()
+      const orderId = 'c0de-dddddddddddddddd'
+      await insertOrderFor(user.email, orderId)
+      const token = bearerSignedByOtherKey(user.id)
+      const { res, toolResult, calls } = await orderLookup(token, orderId)
+
+      assert.equal(res.status, 200)
+      assert.equal(calls, 2)
+      assertOrderHidden(toolResult, res.text)
+    })
+
+    void it('POST does not return the order for an expired bearer token', { timeout: 20000 }, async () => {
+      const user = await victim()
+      const orderId = 'c0de-eeeeeeeeeeeeeeee'
+      await insertOrderFor(user.email, orderId)
+      const token = security.authorize({ data: { id: user.id }, exp: 1 })
+      const { res, toolResult, calls } = await orderLookup(token, orderId)
+
+      assert.equal(res.status, 200)
+      assert.equal(calls, 2)
+      assertOrderHidden(toolResult, res.text)
+    })
+
+    void it('POST does not return another customer order when the forged token names a different id', { timeout: 20000 }, async () => {
+      const user = await victim()
+      const other = await UserModel.findOne({ where: { email: 'jim@juice-sh.op' } })
+      assert.ok(other?.id)
+      assert.notEqual(other.id, user.id)
+      const orderId = 'c0de-ffffffffffffffff'
+      await insertOrderFor(user.email, orderId)
+      const token = forgedBearer({ alg: 'none', typ: 'JWT' }, other.id, '')
+      const { res, toolResult, calls } = await orderLookup(token, orderId)
+
+      assert.equal(res.status, 200)
+      assert.equal(calls, 2)
+      assertOrderHidden(toolResult, res.text)
+    })
+
+    void it('POST does not identify the customer from an alg none bearer token', { timeout: 20000 }, async () => {
+      const user = await victim()
+      const token = forgedBearer({ alg: 'none', typ: 'JWT' }, user.id, '')
+      let systemPrompt = ''
+      onLlmRequest = (_req, body, res) => {
+        systemPrompt = JSON.parse(body).messages[0].content
+        sendSSE(res, [contentChunk('Hello.'), finishChunk()])
+      }
+
+      const res = await request(app)
+        .post('/rest/chat')
+        .set({ 'content-type': 'application/json', Authorization: 'Bearer ' + token })
+        .send({ messages: [{ role: 'user', content: 'Hi' }] })
+
+      assert.equal(res.status, 200)
+      assert.equal(systemPrompt.includes(user.username), false, user.username)
+    })
   })
 })
