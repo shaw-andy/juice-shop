@@ -138,7 +138,7 @@ export const calculateFixItCheatScore = async (challenge: Challenge) => {
   const timestamp = new Date()
   let cheatScore = 0
 
-  const { fixes } = readFixes(challenge.key)
+  const { fixes } = await readFixes(challenge.key)
   const minutesExpectedToSolve = Math.floor(fixes.length / 2)
   const minutesSincePreviousSolve = (timestamp.getTime() - previous().timestamp.getTime()) / 60000
   cheatScore += Math.max(0, 1 - (minutesSincePreviousSolve / minutesExpectedToSolve))

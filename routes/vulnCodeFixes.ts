@@ -1,4 +1,4 @@
-import fs from 'node:fs'
+import fs from 'node:fs/promises'
 import yaml from 'js-yaml'
 import { type NextFunction, type Request, type Response } from 'express'
 
@@ -13,35 +13,32 @@ interface codeFix {
   correct: number
 }
 
-type cache = Record<string, codeFix>
-
-const CodeFixes: cache = {}
-
-export const readFixes = (key: string) => {
-  if (CodeFixes[key]) {
-    return CodeFixes[key]
-  }
-  const files = fs.readdirSync(FixesDir)
-  const fixes: string[] = []
-  let correct: number = -1
+const loadCodeFixes = async () => {
+  const codeFixes = new Map<string, codeFix>()
+  const files = (await fs.readdir(FixesDir)).sort()
   for (const file of files) {
-    if (file.startsWith(`${key}_`)) {
-      const fix = fs.readFileSync(`${FixesDir}/${file}`).toString()
-      const metadata = file.split('_')
-      const number = metadata[1]
-      fixes.push(fix)
-      if (metadata.length === 3) {
-        correct = parseInt(number, 10)
-        correct--
-      }
+    const metadata = file.split('_')
+    if (metadata.length < 2) continue
+    const key = metadata[0]
+    const fix = await fs.readFile(`${FixesDir}/${file}`, 'utf8')
+    const codeFix = codeFixes.get(key) ?? { fixes: [], correct: -1 }
+    codeFix.fixes.push(fix)
+    if (metadata.length === 3) {
+      codeFix.correct = parseInt(metadata[1], 10) - 1
     }
+    codeFixes.set(key, codeFix)
   }
+  return codeFixes
+}
 
-  CodeFixes[key] = {
-    fixes,
-    correct
-  }
-  return CodeFixes[key]
+const CodeFixes = loadCodeFixes()
+CodeFixes.catch(() => {})
+
+const noFixes: Readonly<codeFix> = Object.freeze({ fixes: [], correct: -1 })
+
+export const readFixes = async (key: unknown): Promise<Readonly<codeFix>> => {
+  if (typeof key !== 'string') return noFixes
+  return (await CodeFixes).get(key) ?? noFixes
 }
 
 interface FixesRequestParams {
@@ -53,9 +50,9 @@ interface VerdictRequestBody {
   selectedFix: number
 }
 
-export const serveCodeFixes = () => (req: Request<FixesRequestParams, Record<string, unknown>, Record<string, unknown>>, res: Response, next: NextFunction) => {
+export const serveCodeFixes = () => async (req: Request<FixesRequestParams, Record<string, unknown>, Record<string, unknown>>, res: Response, next: NextFunction) => {
   const key = req.params.key
-  const fixData = readFixes(key)
+  const fixData = await readFixes(key)
   if (fixData.fixes.length === 0) {
     res.status(404).json({
       error: 'No fixes found for the snippet!'
@@ -70,15 +67,15 @@ export const serveCodeFixes = () => (req: Request<FixesRequestParams, Record<str
 export const checkCorrectFix = () => async (req: Request<Record<string, unknown>, Record<string, unknown>, VerdictRequestBody>, res: Response, next: NextFunction) => {
   const key = req.body.key
   const selectedFix = req.body.selectedFix
-  const fixData = readFixes(key)
+  const fixData = await readFixes(key)
   if (fixData.fixes.length === 0) {
     res.status(404).json({
       error: 'No fixes found for the snippet!'
     })
   } else {
     let explanation
-    if (fs.existsSync('./data/static/codefixes/' + key + '.info.yml')) {
-      const codingChallengeInfos = yaml.load(fs.readFileSync('./data/static/codefixes/' + key + '.info.yml', 'utf8'))
+    const codingChallengeInfos = await fs.readFile(`${FixesDir}/${key}.info.yml`, 'utf8').then(yaml.load, () => undefined)
+    if (codingChallengeInfos) {
       const selectedFixInfo = codingChallengeInfos?.fixes.find(({ id }: { id: number }) => id === selectedFix + 1)
       if (selectedFixInfo?.explanation) explanation = res.__(selectedFixInfo.explanation)
     }

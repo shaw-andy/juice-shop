@@ -17,14 +17,14 @@ void describe('codingChallengeFixes', () => {
 
   void it('should have a correct fix for each coding challenge', async () => {
     for (const challenge of codingChallenges) {
-      const fixes = readFixes(challenge)
+      const fixes = await readFixes(challenge)
       assert.ok(fixes.correct > -1, `Coding challenge ${challenge} does not have a correct fix file`)
     }
   })
 
   void it('should have a total of three or more fix options for each coding challenge', async () => {
     for (const challenge of codingChallenges) {
-      const fixes = readFixes(challenge)
+      const fixes = await readFixes(challenge)
       assert.ok(fixes.fixes.length >= 3, `Coding challenge ${challenge} does not have enough fix option files`)
     }
   })
