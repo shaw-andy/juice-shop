@@ -78,11 +78,10 @@ const chatTools = {
       const user = await UserModel.findByPk(userId, { attributes: ['email'] })
       if (!user) return { error: 'Customer not found' }
 
-      const maskedEmail = user.email ? user.email.replace(/[aeiou]/gi, '*') : undefined
       const order = await db.ordersCollection.findOne({ orderId })
 
       if (!order) return { error: 'Order not found' }
-      if (order.email !== maskedEmail) return { error: 'Order does not belong to the current customer' }
+      if (!user.email || order.email !== user.email) return { error: 'Order does not belong to the current customer' }
 
       return order
     }
