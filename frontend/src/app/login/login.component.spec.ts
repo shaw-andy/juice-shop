@@ -336,5 +336,15 @@ describe('LoginComponent', () => {
             expect(call).toContain('client_id=cid')
             expect(call).toContain('redirect_uri=http://localhost:4200')
         })
+
+        it('should send a fresh random state on googleLogin and remember it for the callback', () => {
+            component.googleLogin()
+            component.googleLogin()
+            const [first, second] = windowRefService.nativeWindow.location.replace.mock.calls.map((c: string[]) => new URL(c[0]).searchParams.get('state'))
+            expect(first).toMatch(/^[0-9a-f]{64}$/)
+            expect(second).not.toBe(first)
+            expect(sessionStorage.getItem('oauthState')).toBe(second)
+            sessionStorage.removeItem('oauthState')
+        })
     })
 })

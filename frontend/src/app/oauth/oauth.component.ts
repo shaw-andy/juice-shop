@@ -10,6 +10,8 @@ import { Component, NgZone, type OnInit, inject, ChangeDetectionStrategy } from 
 import { TranslateModule } from '@ngx-translate/core'
 import { MatCardModule } from '@angular/material/card'
 
+export const oauthStateKey = 'oauthState'
+
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-oauth',
@@ -26,7 +28,14 @@ export class OAuthComponent implements OnInit {
 
 
   ngOnInit (): void {
-    this.userService.oauthLogin(this.parseRedirectUrlParams().access_token).subscribe({
+    const params = this.parseRedirectUrlParams()
+    const expectedState = sessionStorage.getItem(oauthStateKey)
+    sessionStorage.removeItem(oauthStateKey)
+    if (expectedState === null || params.state !== expectedState) {
+      this.ngZone.run(async () => await this.router.navigate(['/login'], { replaceUrl: true }))
+      return
+    }
+    this.userService.oauthLogin(params.access_token).subscribe({
       next: (profile: any) => {
         const password = btoa(profile.email.split('').reverse().join(''))
         this.userService.save({ email: profile.email, password, passwordRepeat: password }).subscribe({
@@ -38,7 +47,7 @@ export class OAuthComponent implements OnInit {
       },
       error: (error) => {
         this.invalidateSession(error)
-        this.ngZone.run(async () => await this.router.navigate(['/login']))
+        this.ngZone.run(async () => await this.router.navigate(['/login'], { replaceUrl: true }))
       }
     })
   }
@@ -52,11 +61,11 @@ export class OAuthComponent implements OnInit {
         localStorage.setItem('token', authentication.token)
         sessionStorage.setItem('bid', authentication.bid)
         this.userService.isLoggedIn.next(true)
-        this.ngZone.run(async () => await this.router.navigate(['/']))
+        this.ngZone.run(async () => await this.router.navigate(['/'], { replaceUrl: true }))
       },
       error: (error) => {
         this.invalidateSession(error)
-        this.ngZone.run(async () => await this.router.navigate(['/login']))
+        this.ngZone.run(async () => await this.router.navigate(['/login'], { replaceUrl: true }))
       }
     })
   }
