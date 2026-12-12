@@ -4,7 +4,6 @@
  */
 
 import { type Request, type Response, type NextFunction } from 'express'
-import { Op } from 'sequelize'
 
 import { ImageCaptchaModel } from '../models/imageCaptcha'
 import * as security from '../lib/insecurity'
@@ -38,18 +37,22 @@ export function imageCaptchas () {
 export const verifyImageCaptcha = () => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = security.authenticatedUsers.from(req)
-    const UserId = user ? user.data ? user.data.id : undefined : undefined
-    const captchas = await ImageCaptchaModel.findAll({
-      limit: 1,
-      where: {
-        UserId,
-        createdAt: {
-          [Op.gt]: new Date(Date.now() - 300000)
-        }
-      },
-      order: [['createdAt', 'DESC']]
+    const UserId = user?.data?.id
+    const answer = req.body?.answer
+    if (UserId === undefined || UserId === null || typeof answer !== 'string' || answer === '') {
+      res.status(401).send(res.__('Wrong answer to CAPTCHA. Please try again.'))
+      return
+    }
+    const captcha = await ImageCaptchaModel.findOne({
+      where: { UserId },
+      order: [['id', 'DESC']]
     })
-    if (!captchas[0] || req.body.answer === captchas[0].answer) {
+    const unexpired = captcha ? new Date(captcha.createdAt).getTime() > Date.now() - 300000 : false
+    // Deleting the bound row is the single-use check: only one concurrent request can remove it
+    const consumed = captcha && unexpired && captcha.answer === answer
+      ? await ImageCaptchaModel.destroy({ where: { id: captcha.id, UserId, answer } })
+      : 0
+    if (consumed === 1) {
       next()
     } else {
       res.status(401).send(res.__('Wrong answer to CAPTCHA. Please try again.'))
