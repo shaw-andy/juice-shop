@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import vm from 'node:vm'
 import path from 'node:path'
+import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import yaml from 'js-yaml'
 import unzipper from 'unzipper'
@@ -24,15 +25,46 @@ function ensureFileIsPassed ({ file }: Request, res: Response, next: NextFunctio
   }
 }
 
+export const MAX_ZIP_ENTRIES = 32
+export const MAX_ZIP_UNCOMPRESSED_BYTES = 200000
+
+class ZipQuotaExceededError extends Error {}
+
 async function extractZipBuffer (buffer: Buffer) {
   const directory = await unzipper.Open.buffer(buffer)
-  for (const entry of directory.files) {
-    const fileName = entry.path
-    const absolutePath = path.resolve('uploads/complaints/' + fileName)
-    challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
-    if (absolutePath.includes(path.resolve('.'))) {
-      await pipeline(entry.stream(), fs.createWriteStream('uploads/complaints/' + fileName))
+  if (directory.files.length > MAX_ZIP_ENTRIES) {
+    throw new ZipQuotaExceededError(`ZIP archives may contain at most ${MAX_ZIP_ENTRIES} entries`)
+  }
+  let remainingBytes = MAX_ZIP_UNCOMPRESSED_BYTES
+  const writtenFiles: string[] = []
+  try {
+    for (const entry of directory.files) {
+      const fileName = entry.path
+      const absolutePath = path.resolve('uploads/complaints/' + fileName)
+      challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
+      if (absolutePath.includes(path.resolve('.'))) {
+        // Count bytes actually inflated, as the sizes declared in ZIP headers are attacker-controlled
+        const byteBudget = new Transform({
+          transform (chunk: Buffer, _encoding, callback) {
+            remainingBytes -= chunk.length
+            if (remainingBytes < 0) {
+              callback(new ZipQuotaExceededError(`ZIP archives may expand to at most ${MAX_ZIP_UNCOMPRESSED_BYTES} bytes`))
+            } else {
+              callback(null, chunk)
+            }
+          }
+        })
+        writtenFiles.push(absolutePath)
+        await pipeline(entry.stream(), byteBudget, fs.createWriteStream('uploads/complaints/' + fileName))
+      }
     }
+  } catch (err) {
+    if (err instanceof ZipQuotaExceededError) {
+      for (const writtenFile of writtenFiles) {
+        fs.rmSync(writtenFile, { force: true })
+      }
+    }
+    throw err
   }
 }
 
@@ -45,6 +77,10 @@ async function handleZipFileUpload ({ file }: Request, res: Response, next: Next
     try {
       await extractZipBuffer(file.buffer)
     } catch (err) {
+      if (err instanceof ZipQuotaExceededError) {
+        res.status(413).json({ error: err.message })
+        return
+      }
       next(err)
       return
     }
