@@ -55,6 +55,32 @@ export function addBasketItem () {
   }
 }
 
+function isInSessionBasket (req: Request, item: { BasketId?: number | null }) {
+  const bid = security.authenticatedUsers.from(req)?.bid
+  return bid !== undefined && bid !== null && item.BasketId !== undefined && item.BasketId !== null && Number(item.BasketId) === Number(bid)
+}
+
+// Lines created without a BasketId belong to no customer basket, so they are not restricted here
+function isAccessibleBasketItem (req: Request, item: { BasketId?: number | null }) {
+  return item.BasketId === undefined || item.BasketId === null || isInSessionBasket(req, item)
+}
+
+export function onlySessionBasketItems () {
+  return (req: Request, res: Response, context: { instance: BasketItemModel[], continue: any }) => {
+    context.instance = context.instance.filter(item => isInSessionBasket(req, item))
+    return context.continue
+  }
+}
+
+export function denyForeignBasketItem () {
+  return (req: Request, res: Response, context: { instance: BasketItemModel, continue: any, error: any }) => {
+    if (!isAccessibleBasketItem(req, context.instance)) {
+      return context.error(403, 'Forbidden')
+    }
+    return context.continue
+  }
+}
+
 export function quantityCheckBeforeBasketItemAddition () {
   return (req: Request, res: Response, next: NextFunction) => {
     void quantityCheck(req, res, next, req.body.ProductId, req.body.quantity).catch((error: Error) => {
@@ -68,6 +94,10 @@ export function quantityCheckBeforeBasketItemUpdate () {
       const item = await BasketItemModel.findOne({ where: { id: req.params.id } })
       const user = security.authenticatedUsers.from(req)
       challengeUtils.solveIf(challenges.basketManipulateChallenge, () => { return user && req.body.BasketId && user.bid != req.body.BasketId }) // eslint-disable-line eqeqeq
+      if (item != null && !isAccessibleBasketItem(req, item)) {
+        res.status(403).json({ error: 'Forbidden' })
+        return
+      }
       if (req.body.quantity) {
         if (item == null) {
           throw new Error('No such item found!')
