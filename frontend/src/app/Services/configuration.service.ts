@@ -92,7 +92,6 @@ export interface Config {
     avatarImage: string
   }
   products: any[]
-  memories: any[]
   ctf: {
     showFlagsInNotifications: boolean
     showCountryDetailsInNotifications: string
