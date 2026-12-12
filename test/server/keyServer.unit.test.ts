@@ -24,7 +24,8 @@ void describe('keyServer', () => {
     serveKeyFiles()(req, res, next)
 
     assert.equal(res.sendFile.mock.calls.length, 1)
-    assert.match(res.sendFile.mock.calls[0].arguments[0], /encryptionkeys[/\\]test.file/)
+    assert.equal(res.sendFile.mock.calls[0].arguments[0], 'test.file')
+    assert.match(res.sendFile.mock.calls[0].arguments[1].root, /encryptionkeys$/)
   })
 
   void it('should raise error for slashes in filename', () => {
@@ -35,5 +36,15 @@ void describe('keyServer', () => {
     assert.equal(res.sendFile.mock.calls.length, 0)
     assert.equal(next.mock.calls.length, 1)
     assert.ok(next.mock.calls[0].arguments[0] instanceof Error)
+  })
+
+  void it('should raise error for backslashes in filename', () => {
+    req.params.file = '..\\..\\nice.try'
+
+    serveKeyFiles()(req, res, next)
+
+    assert.equal(res.sendFile.mock.calls.length, 0)
+    assert.equal(res.status.mock.calls[0].arguments[0], 403)
+    assert.equal(next.mock.calls.length, 1)
   })
 })

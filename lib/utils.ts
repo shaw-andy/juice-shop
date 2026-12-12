@@ -5,6 +5,7 @@
 
 import packageJson from '../package.json'
 import fs from 'node:fs'
+import path from 'node:path'
 import logger from './logger'
 import config from 'config'
 import download from 'download'
@@ -103,6 +104,17 @@ export const extractFilename = (url: string) => {
     file = file.substring(0, file.indexOf('?'))
   }
   return file
+}
+
+// Checked against win32 rules on every platform so "\" and "C:" never count as part of a file name
+export const unsafeFileNameReason = (file: string): string | undefined => {
+  if (file.includes('/')) {
+    return 'File names cannot contain forward slashes!'
+  }
+  if (file === '' || file === '.' || file === '..' || path.win32.basename(file) !== file) {
+    return 'File names must be a single path segment!'
+  }
+  return undefined
 }
 
 export const downloadToFile = async (url: string, dest: string) => {
