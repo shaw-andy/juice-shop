@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, googleAccount, setGoogleAccountPassword } from './helpers/auth'
 import { challenges } from '../../data/datacache'
 import * as security from '../../lib/insecurity'
 import * as utils from '../../lib/utils'
@@ -20,6 +20,7 @@ const jsonHeader = { 'content-type': 'application/json' }
 before(async () => {
   const result = await createTestApp()
   app = result.app
+  await setGoogleAccountPassword()
 }, { timeout: 60000 })
 
 void describe('/api/Feedbacks', () => {
@@ -114,7 +115,7 @@ void describe('/api/Feedbacks', () => {
   void it('POST feedback is associated with current user', async () => {
     const { token } = await login(app, {
       email: 'bjoern.kimminich@gmail.com',
-      password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI='
+      password: googleAccount.password
     })
 
     const captchaRes = await request(app)
@@ -140,7 +141,7 @@ void describe('/api/Feedbacks', () => {
   void it('POST feedback is associated with any passed user ID', async () => {
     const { token } = await login(app, {
       email: 'bjoern.kimminich@gmail.com',
-      password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI='
+      password: googleAccount.password
     })
 
     const captchaRes = await request(app)
