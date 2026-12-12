@@ -235,6 +235,59 @@ void describe('/api/Feedbacks', () => {
       })
     assert.equal(res.status, 401)
   })
+
+  const starScale = { min: 0, max: 5 }
+
+  async function postAnonymousFeedback (rating: number, comment: string) {
+    const captchaRes = await request(app)
+      .get('/rest/captcha')
+    assert.equal(captchaRes.status, 200)
+    assert.equal(typeof captchaRes.body.answer, 'string')
+    assert.ok(captchaRes.body.answer.length > 0)
+
+    return await request(app)
+      .post('/api/Feedbacks')
+      .set(jsonHeader)
+      .send({
+        comment,
+        rating,
+        captchaId: captchaRes.body.captchaId,
+        captcha: captchaRes.body.answer
+      })
+  }
+
+  async function storedRatings () {
+    const list = await request(app).get('/api/Feedbacks')
+    assert.equal(list.status, 200)
+    assert.ok(Array.isArray(list.body.data))
+    return list.body.data.map((row: { rating: number }) => row.rating)
+  }
+
+  void it('stores anonymous feedback whose rating is on the star scale, including zero', async () => {
+    for (const rating of [starScale.min, starScale.max]) {
+      const res = await postAnonymousFeedback(rating, `on-scale-rating-${rating}`)
+      assert.equal(res.status, 201)
+      assert.equal(res.body.data.rating, rating)
+    }
+  })
+
+  void it('does not persist an anonymous negative feedback rating from the public captcha response', async () => {
+    const res = await postAnonymousFeedback(-1, 'negative-rating-must-not-stick')
+    const ratings = await storedRatings()
+    const createdRating = res.body?.data?.rating
+    const createdIsSafe = res.status >= 400 || (res.status === 201 && createdRating >= starScale.min && createdRating <= starScale.max)
+    const storedAreSafe = ratings.every((rating: number) => rating >= starScale.min && rating <= starScale.max)
+    assert.ok(createdIsSafe && storedAreSafe, `create status ${res.status} rating ${createdRating}; stored ${ratings.join(',')}`)
+  })
+
+  void it('does not persist an anonymous multi-million feedback rating from the public captcha response', async () => {
+    const res = await postAnonymousFeedback(2000000, 'huge-rating-must-not-stick')
+    const ratings = await storedRatings()
+    const createdRating = res.body?.data?.rating
+    const createdIsSafe = res.status >= 400 || (res.status === 201 && createdRating >= starScale.min && createdRating <= starScale.max)
+    const storedAreSafe = ratings.every((rating: number) => rating >= starScale.min && rating <= starScale.max)
+    assert.ok(createdIsSafe && storedAreSafe, `create status ${res.status} rating ${createdRating}; stored ${ratings.join(',')}`)
+  })
 })
 
 void describe('/api/Feedbacks/:id', () => {
