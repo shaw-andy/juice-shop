@@ -8,25 +8,27 @@ import { BasketModel } from '../models/basket'
 import * as security from '../lib/insecurity'
 
 export function applyCoupon () {
-  return async ({ params }: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const id = params.id
-      let coupon: string | undefined | null = params.coupon ? decodeURIComponent(params.coupon) : undefined
-      const discount = security.discountFromCoupon(coupon)
-      coupon = discount ? coupon : null
+      const id = req.params.id
+      const user = security.authenticatedUsers.from(req)
+      if (!user?.data?.id) {
+        return res.status(401).send('Unauthorized')
+      }
 
-      const basket = await BasketModel.findByPk(id)
-      if (!basket) {
+      const coupon = req.params.coupon ? decodeURIComponent(req.params.coupon) : undefined
+      const discount = security.discountFromCoupon(coupon)
+      if (!discount) {
+        return res.status(404).send('Invalid coupon.')
+      }
+
+      // Ownership is part of the UPDATE itself so the check and the write cannot diverge
+      const [updated] = await BasketModel.update({ coupon }, { where: { id, UserId: user.data.id } })
+      if (updated === 0) {
         next(new Error(`Basket with id=${id} does not exist.`))
         return
       }
-
-      await basket.update({ coupon: coupon?.toString() })
-      if (discount) {
-        return res.json({ discount })
-      } else {
-        return res.status(404).send('Invalid coupon.')
-      }
+      return res.json({ discount })
     } catch (error) {
       next(error)
     }
