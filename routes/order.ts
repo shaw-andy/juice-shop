@@ -42,19 +42,6 @@ export function placeOrder () {
           const { default: PDFDocument } = await import('pdfkit')
           const doc = new PDFDocument()
           const date = new Date().toJSON().slice(0, 10)
-          const fileWriter = doc.pipe(fs.createWriteStream(path.join('ftp/', pdfFile)))
-
-          fileWriter.on('finish', () => {
-            void (async () => {
-              try {
-                void basket.update({ coupon: null })
-                await BasketItemModel.destroy({ where: { BasketId: id } })
-                res.json({ orderConfirmation: orderId })
-              } catch (error: unknown) {
-                next(error)
-              }
-            })()
-          })
 
           doc.font('Times-Roman').fontSize(40).text(config.get<string>('application.name'), { align: 'center' })
           doc.moveTo(70, 115).lineTo(540, 115).stroke()
@@ -71,19 +58,11 @@ export function placeOrder () {
           let totalPrice = 0
           const basketProducts: Product[] = []
           let totalPoints = 0
+          const orderedQuantities: Array<{ ProductId: number, quantity: number }> = []
           for (const { BasketItem, price, deluxePrice, name, id } of basket.Products ?? []) {
             if (BasketItem != null) {
               challengeUtils.solveIf(challenges.christmasSpecialChallenge, () => { return BasketItem.ProductId === products.christmasSpecial.id })
-              try {
-                const quantityRow = await QuantityModel.findOne({ where: { ProductId: BasketItem.ProductId } })
-                if (quantityRow) {
-                  const newQuantity = quantityRow.quantity - BasketItem.quantity
-                  await QuantityModel.update({ quantity: newQuantity }, { where: { ProductId: BasketItem.ProductId } })
-                }
-              } catch (error: unknown) {
-                next(error)
-                return
-              }
+              orderedQuantities.push({ ProductId: BasketItem.ProductId, quantity: BasketItem.quantity })
               let itemPrice: number
               if (security.isDeluxe(req)) {
                 itemPrice = deluxePrice
@@ -143,23 +122,43 @@ export function placeOrder () {
 
           challengeUtils.solveIf(challenges.negativeOrderChallenge, () => { return totalPrice < 0 })
 
-          if (req.body.UserId) {
-            if (req.body.orderDetails && req.body.orderDetails.paymentId === 'wallet') {
-              const wallet = await WalletModel.findOne({ where: { UserId: req.body.UserId } })
-              if ((wallet != null) && wallet.balance >= totalPrice) {
-                await WalletModel.decrement({ balance: totalPrice }, { where: { UserId: req.body.UserId } })
-              } else {
-                next(new Error('Insufficient wallet balance.'))
-                return
-              }
-            }
-            try {
-              await WalletModel.increment({ balance: totalPoints }, { where: { UserId: req.body.UserId } })
-            } catch (error: unknown) {
-              next(error)
+          const payerId = req.body.UserId
+          let walletDebited = false
+          if (payerId && req.body.orderDetails?.paymentId === 'wallet') {
+            if (!await WalletModel.debit(payerId, totalPrice)) {
+              next(new Error('Insufficient wallet balance.'))
               return
             }
+            walletDebited = true
           }
+
+          try {
+            for (const { ProductId, quantity } of orderedQuantities) {
+              await QuantityModel.decrement({ quantity }, { where: { ProductId } })
+            }
+            if (payerId) {
+              await WalletModel.increment({ balance: totalPoints }, { where: { UserId: payerId } })
+            }
+          } catch (error: unknown) {
+            if (walletDebited) {
+              await WalletModel.increment({ balance: totalPrice }, { where: { UserId: payerId } }).catch(() => {})
+            }
+            next(error)
+            return
+          }
+
+          const fileWriter = doc.pipe(fs.createWriteStream(path.join('ftp/', pdfFile)))
+          fileWriter.on('finish', () => {
+            void (async () => {
+              try {
+                void basket.update({ coupon: null })
+                await BasketItemModel.destroy({ where: { BasketId: id } })
+                res.json({ orderConfirmation: orderId })
+              } catch (error: unknown) {
+                next(error)
+              }
+            })()
+          })
 
           db.ordersCollection.insert({
             promotionalAmount: discountAmount,
