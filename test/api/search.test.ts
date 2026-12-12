@@ -39,13 +39,14 @@ void describe('/rest/products/search', () => {
     assert.equal(res.body.data.length, 1)
   })
 
-  void it('GET product search fails with error message that exposes ins SQL Injection vulnerability', async () => {
+  void it('GET product search fails without exposing the SQL error message', async () => {
     const res = await request(app)
       .get("/rest/products/search?q=';")
     assert.equal(res.status, 500)
     assert.ok(res.headers['content-type']?.includes('text/html'))
     assert.ok(res.text.includes(`<h1>${config.get<string>('application.name')} (Express`))
-    assert.ok(res.text.includes('SQLITE_ERROR: near &quot;;&quot;: syntax error'))
+    assert.ok(res.text.includes('Error: Internal Server Error'))
+    assert.ok(!res.text.includes('SQLITE_ERROR'))
   })
 
   void it('GET product search SQL Injection fails from two missing closing parenthesis', async () => {
@@ -54,7 +55,8 @@ void describe('/rest/products/search', () => {
     assert.equal(res.status, 500)
     assert.ok(res.headers['content-type']?.includes('text/html'))
     assert.ok(res.text.includes(`<h1>${config.get<string>('application.name')} (Express`))
-    assert.ok(res.text.includes('SQLITE_ERROR: near &quot;union&quot;: syntax error'))
+    assert.ok(res.text.includes('Error: Internal Server Error'))
+    assert.ok(!res.text.includes('SQLITE_ERROR'))
   })
 
   void it('GET product search SQL Injection fails from one missing closing parenthesis', async () => {
@@ -63,7 +65,8 @@ void describe('/rest/products/search', () => {
     assert.equal(res.status, 500)
     assert.ok(res.headers['content-type']?.includes('text/html'))
     assert.ok(res.text.includes(`<h1>${config.get<string>('application.name')} (Express`))
-    assert.ok(res.text.includes('SQLITE_ERROR: near &quot;union&quot;: syntax error'))
+    assert.ok(res.text.includes('Error: Internal Server Error'))
+    assert.ok(!res.text.includes('SQLITE_ERROR'))
   })
 
   void it('GET product search SQL Injection fails for SELECT * FROM attack due to wrong number of returned columns', async () => {
@@ -72,7 +75,8 @@ void describe('/rest/products/search', () => {
     assert.equal(res.status, 500)
     assert.ok(res.headers['content-type']?.includes('text/html'))
     assert.ok(res.text.includes(`<h1>${config.get<string>('application.name')} (Express`))
-    assert.ok(res.text.includes('SQLITE_ERROR: SELECTs to the left and right of UNION do not have the same number of result columns'))
+    assert.ok(res.text.includes('Error: Internal Server Error'))
+    assert.ok(!res.text.includes('SQLITE_ERROR'))
   })
 
   void it('GET product search can create UNION SELECT with Users table and fixed columns', async () => {
