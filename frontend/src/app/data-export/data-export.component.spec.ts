@@ -99,15 +99,26 @@ describe('DataExportComponent', () => {
 
     it('should show the confirmation and fetch user data and reset data export form on requesting data export', () => {
         dataSubjectService.dataExport.mockReturnValue(of({ confirmation: 'Data being exported', userData: '{ user data }' }))
-        vi.spyOn(window, 'open').mockReturnValue({ document: { write: vi.fn() } } as any)
+        const exportDocument = document.implementation.createHTMLDocument('export')
+        vi.spyOn(window, 'open').mockReturnValue({ document: exportDocument } as any)
         vi.spyOn(component, 'resetForm')
         vi.spyOn(component, 'ngOnInit')
         component.save()
         expect(component.confirmation).toBe('Data being exported')
         expect(component.userData).toBe('{ user data }')
+        expect(exportDocument.querySelector('pre')?.textContent).toBe('{ user data }')
         expect(component.error).toBeNull()
         expect(component.ngOnInit).toHaveBeenCalled()
         expect(component.resetForm).toHaveBeenCalled()
+    })
+
+    it('should show exported data containing markup as text', () => {
+        dataSubjectService.dataExport.mockReturnValue(of({ confirmation: 'Data being exported', userData: '{ "name": "<img src=x id=injected onerror=alert(1)>" }' }))
+        const exportDocument = document.implementation.createHTMLDocument('export')
+        vi.spyOn(window, 'open').mockReturnValue({ document: exportDocument } as any)
+        component.save()
+        expect(exportDocument.getElementById('injected')).toBeNull()
+        expect(exportDocument.querySelector('pre')?.textContent).toContain('<img src=x id=injected onerror=alert(1)>')
     })
 
     it('should clear the form and display error if exporting data fails', () => {
