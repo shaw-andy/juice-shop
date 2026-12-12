@@ -173,4 +173,28 @@ describe('AdministrationComponent', () => {
         expect(component.showToolCalls()).toBe(false)
         expect(cookieService.put).toHaveBeenCalledWith('show_tool_calls', 'false', expect.any(Object))
     })
+
+    function expectEmailRenderedAsText (payload: string) {
+        userService.find.mockReturnValue(of([{ id: 9, email: payload, lastLoginTime: 0 }]))
+        component.findAllUsers()
+        fixture.detectChanges()
+
+        expect(fixture.nativeElement.querySelector('iframe')).toBeNull()
+        expect(fixture.nativeElement.querySelector('img[onerror]')).toBeNull()
+        const tables = fixture.nativeElement.querySelectorAll('mat-table, table')
+        expect(tables.length).toBeGreaterThanOrEqual(2)
+        for (const table of Array.from(tables) as Element[]) {
+            expect(table.textContent).toContain(payload)
+            expect(table.querySelector('iframe')).toBeNull()
+            expect(table.querySelector('img[onerror]')).toBeNull()
+        }
+    }
+
+    it('renders an iframe javascript URL email as text in both user tables', () => {
+        expectEmailRenderedAsText('<iframe src="javascript:alert(`xss`)">')
+    })
+
+    it('renders an event-handler email as text in both user tables', () => {
+        expectEmailRenderedAsText('user-event<img src=x onerror=alert(1)>@example.test')
+    })
 })
