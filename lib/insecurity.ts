@@ -183,6 +183,26 @@ export const appendUserId = () => {
   }
 }
 
+export const requireAuthenticatedUser = () => {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const token = utils.jwtFrom(req)
+    const user = token && Object.prototype.hasOwnProperty.call(authenticatedUsers.tokenMap, token) ? authenticatedUsers.tokenMap[token] : undefined
+    if (user?.data?.id === undefined) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized' })
+      return
+    }
+    res.locals.authenticatedUserId = user.data.id
+    next()
+  }
+}
+
+export const appendAuthenticatedUserId = () => {
+  return (req: Request, res: Response, next: NextFunction) => {
+    req.body.UserId = res.locals.authenticatedUserId
+    next()
+  }
+}
+
 export const updateAuthenticatedUsers = () => (req: Request, res: Response, next: NextFunction) => {
   const token = req.cookies.token || utils.jwtFrom(req)
   if (token && authenticatedUsers.get(token) === undefined) {
