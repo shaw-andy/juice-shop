@@ -367,6 +367,39 @@ describe('AccountingComponent', () => {
             expect(quantitySpy).toHaveBeenCalledWith(99, '42')
         })
 
+        it('should render a zero quantity instead of throwing for a product without a stock row', () => {
+            const f = renderWithData(
+                [],
+                [{ id: 41, name: 'Unstocked Juice', price: 3.5 }, { id: 42, name: 'Stocked Juice', price: 4 }],
+                [{ id: 90, ProductId: 42, quantity: 6 }]
+            )
+
+            const inventory = f.nativeElement.querySelector('.inventory-table') as HTMLElement
+            expect(inventory.textContent).toContain('Unstocked Juice')
+            expect(inventory.textContent).toContain('Stocked Juice')
+            const inputs = inventory.querySelectorAll('input[matInput]') as NodeListOf<HTMLInputElement>
+            expect(inputs.length).toBe(4)
+            expect(inputs[1].value).toBe('0')
+            expect(inputs[3].value).toBe('6')
+
+            const buttons = inventory.querySelectorAll('button[mat-icon-button]') as NodeListOf<HTMLButtonElement>
+            expect(buttons.length).toBe(4)
+            expect(() => { buttons[1].click() }).not.toThrow()
+            expect(quantityService.put).not.toHaveBeenCalled()
+            buttons[3].click()
+            expect(quantityService.put).toHaveBeenCalledWith(90, { quantity: '6' })
+        })
+
+        it('should render a zero quantity when products arrive before any stock was loaded', () => {
+            productService.search.mockReturnValue(of([{ id: 1, name: 'Apple Juice', price: 1 }]))
+            quantityService.getAll.mockReturnValue(throwError('Error'))
+            const f = TestBed.createComponent(AccountingComponent)
+            f.componentInstance.ngAfterViewInit()
+            expect(() => { f.detectChanges() }).not.toThrow()
+            const inputs = f.nativeElement.querySelectorAll('.inventory-table input[matInput]') as NodeListOf<HTMLInputElement>
+            expect(inputs[1].value).toBe('0')
+        })
+
         it('should render two paginators, one for each table', () => {
             const compiled: HTMLElement = fixture.nativeElement
             expect(compiled.querySelectorAll('mat-paginator').length).toBe(2)

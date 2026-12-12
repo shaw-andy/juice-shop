@@ -536,6 +536,31 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
     } // vuln-code-snippet neutral-line registerAdminChallenge
     // vuln-code-snippet end registerAdminChallenge
 
+    // every product needs a stock row, otherwise the accounting inventory cannot render it
+    if (name === 'Product') {
+      // product search translates name and description, so non-string values break the catalog for everyone
+      const rejectNonTextFields = (required: boolean) => (req: Request, res: Response, context: { continue: any, error: any }) => {
+        for (const field of ['name', 'description']) {
+          const value = req.body?.[field]
+          if ((required || value !== undefined) && typeof value !== 'string') {
+            return context.error(400, `Product ${field} must be a string`)
+          }
+        }
+        return context.continue
+      }
+      resource.create.write.before(rejectNonTextFields(true))
+      resource.update.write.before(rejectNonTextFields(false))
+      resource.create.write.after(async (req: Request, res: Response, context: { instance: ProductModel, continue: any }) => {
+        try {
+          await QuantityModel.create({ ProductId: context.instance.id, quantity: 0, limitPerUser: null })
+        } catch (err: unknown) {
+          await context.instance.destroy({ force: true })
+          throw err
+        }
+        return context.continue
+      })
+    }
+
     // translate challenge descriptions on-the-fly
     if (name === 'Challenge') {
       resource.list.fetch.after((req: Request, res: Response, context: { instance: string | any[], continue: any }) => {

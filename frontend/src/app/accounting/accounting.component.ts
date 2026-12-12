@@ -117,6 +117,9 @@ export class AccountingComponent implements AfterViewInit, OnDestroy {
   }
 
   modifyQuantity (id, value) {
+    if (id === undefined || id === null) {
+      return
+    }
     this.quantityService.put(id, { quantity: value < 0 ? 0 : value }).subscribe({
       next: (quantity) => {
         const product = this.tableData?.find((product) => {
