@@ -52,6 +52,7 @@ import { SecurityQuestionModel } from './models/securityQuestion'
 
 import logger from './lib/logger'
 import * as utils from './lib/utils'
+import * as challengeUtils from './lib/challengeUtils'
 import * as antiCheat from './lib/antiCheat'
 import * as security from './lib/insecurity'
 import validateConfig from './lib/startup/validateConfig'
@@ -343,6 +344,11 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
       }
     }
     next()
+  })
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const user = security.authenticatedUsers.get(utils.jwtFrom(req) ?? req.cookies?.token)
+    challengeUtils.runAsUser(user?.data?.id, next)
   })
 
   /* HTTP request logging */

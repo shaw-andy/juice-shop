@@ -1,4 +1,5 @@
 import config from 'config'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Op } from 'sequelize'
 import colors from 'colors/safe'
 import { type Server } from 'socket.io'
@@ -20,6 +21,24 @@ const globalWithSocketIO = global as typeof globalThis & {
   io: Server
 }
 
+const solverContext = new AsyncLocalStorage<{ userId?: number }>()
+const flagRecipients: Partial<Record<string, number>> = {}
+
+export const runAsUser = function <T> (userId: number | undefined, fn: () => T): T {
+  return solverContext.run({ userId }, fn)
+}
+
+export const currentUserId = () => solverContext.getStore()?.userId
+
+export const userRoom = (userId: number) => `user:${userId}`
+
+export const flagFor = function (challenge: { key: string, name: string }, userId: number | undefined) {
+  if (userId === undefined || !config.get<boolean>('ctf.showFlagsInNotifications')) {
+    return undefined
+  }
+  return flagRecipients[challenge.key] === userId ? utils.ctfFlag(challenge.name) : undefined
+}
+
 export const solveIf = function (challenge: any, criteria: () => any, isRestore: boolean = false, isCheating = false) {
   if (notSolved(challenge) && criteria()) {
     solve(challenge, isRestore, isCheating)
@@ -27,11 +46,18 @@ export const solveIf = function (challenge: any, criteria: () => any, isRestore:
 }
 
 export const solve = async function (challenge: ChallengeModel, isRestore = false, isCheating = false) {
+  const solverId = isRestore ? undefined : currentUserId()
   challenge.solved = true
   const solvedChallenge = await challenge.save()
 
+  if (solverId !== undefined) {
+    flagRecipients[solvedChallenge.key] = solverId
+  } else {
+    delete flagRecipients[solvedChallenge.key]
+  }
+
   logger.info(`${isRestore ? colors.grey('Restored') : colors.green('Solved')} ${solvedChallenge.difficulty}-star ${colors.cyan(solvedChallenge.key)} (${solvedChallenge.name})`)
-  sendNotification(solvedChallenge, isRestore)
+  sendNotification(solvedChallenge, isRestore, solverId)
   if (!isRestore) {
     const cheatScore = antiCheat.calculateCheatScore(challenge, isCheating)
     const hintsAvailable = await HintModel.count({ where: { ChallengeId: solvedChallenge.id } })
@@ -44,12 +70,10 @@ export const solve = async function (challenge: ChallengeModel, isRestore = fals
   }
 }
 
-export const sendNotification = function (challenge: ChallengeModel, isRestore: boolean) {
+export const sendNotification = function (challenge: ChallengeModel, isRestore: boolean, recipientId?: number) {
   if (notSolved(challenge)) {
     return
   }
-
-  const flag = utils.ctfFlag(challenge.name)
 
   const challengeKey = challenge.key as ChallengeKey
   const fullChallenge = challenges[challengeKey]
@@ -63,7 +87,6 @@ export const sendNotification = function (challenge: ChallengeModel, isRestore: 
     key: challenge.key,
     name: challenge.name,
     challenge: challenge.name + ' (' + entities.decode(sanitizeHtml(challenge.description, { allowedTags: [], allowedAttributes: {} })) + ')',
-    flag,
     hidden: !config.get('challenges.showSolvedNotifications'),
     isRestore,
     codingChallenge: config.get('challenges.codingChallengesEnabled') !== 'never' && hasCodingChallenge
@@ -72,7 +95,15 @@ export const sendNotification = function (challenge: ChallengeModel, isRestore: 
   notifications.push(notification)
 
   if (globalWithSocketIO.io && (isRestore || !wasPreviouslyShown)) {
-    globalWithSocketIO.io.emit('challenge solved', notification)
+    const flag = flagFor(challenge, recipientId)
+    if (flag !== undefined && recipientId !== undefined) {
+      const room = userRoom(recipientId)
+      for (const socket of globalWithSocketIO.io.sockets.sockets.values()) {
+        socket.emit('challenge solved', socket.rooms.has(room) ? { ...notification, flag } : notification)
+      }
+    } else {
+      globalWithSocketIO.io.emit('challenge solved', notification)
+    }
   }
 }
 

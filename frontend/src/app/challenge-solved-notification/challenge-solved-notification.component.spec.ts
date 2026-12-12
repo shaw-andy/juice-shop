@@ -367,7 +367,7 @@ describe('ChallengeSolvedNotificationComponent', () => {
             onCallback({ challenge: 'X', hidden: true, isRestore: false, flag: 'F', key: 'k' })
             expect(showSpy).not.toHaveBeenCalled()
             expect(saveSpy).toHaveBeenCalled()
-            expect(socket.emit).toHaveBeenCalledWith('notification received', 'F')
+            expect(socket.emit).toHaveBeenCalledWith('notification received', 'k')
         })
 
         it('should not save progress when the challenge is being restored', () => {
@@ -375,7 +375,7 @@ describe('ChallengeSolvedNotificationComponent', () => {
             const saveSpy = vi.spyOn(component, 'saveProgress').mockImplementation(() => { })
             onCallback({ challenge: 'X', hidden: true, isRestore: true, flag: 'F', key: 'k' })
             expect(saveSpy).not.toHaveBeenCalled()
-            expect(socket.emit).toHaveBeenCalledWith('notification received', 'F')
+            expect(socket.emit).toHaveBeenCalledWith('notification received', 'k')
         })
 
         it('should show notification and save progress for a visible, non-restored challenge', () => {
