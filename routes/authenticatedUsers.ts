@@ -21,8 +21,9 @@ async function retrieveUserList (req: Request, res: Response, next: NextFunction
           lastLoginTime = parsedToken ? Math.floor(new Date(parsedToken?.iat ?? 0 * 1000).getTime()) : null
         }
 
+        const { deluxeToken, ...publicFields } = user.toJSON<Record<string, unknown>>()
         return {
-          ...user.dataValues,
+          ...publicFields,
           password: user.password?.replace(/./g, '*'),
           totpSecret: user.totpSecret?.replace(/./g, '*'),
           lastLoginTime

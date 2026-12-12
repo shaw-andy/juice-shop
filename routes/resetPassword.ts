@@ -5,6 +5,7 @@
 
 import config from 'config'
 import { type Request, type Response, type NextFunction } from 'express'
+import { generateSecret } from 'otplib'
 
 import type { Memory as MemoryConfig } from '../lib/config.schema'
 import { SecurityAnswerModel } from '../models/securityAnswer'
@@ -41,9 +42,11 @@ export function resetPassword () {
       if ((data != null) && security.hmac(answer) === data.answer) {
         const user = await UserModel.findByPk(data.UserId)
         if (user) {
-          const updatedUser = await user.update({ password: newPassword })
+          // A security answer alone must not hand over an account protected by an authenticator app
+          const totpSecret = user.totpSecret !== '' ? generateSecret() : ''
+          const updatedUser = await user.update({ password: newPassword, totpSecret })
           verifySecurityAnswerChallenges(updatedUser, answer)
-          res.json({ user: updatedUser })
+          res.json({ status: 'success' })
         }
       } else {
         res.status(401).send(res.__('Wrong answer to security question.'))

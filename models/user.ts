@@ -31,6 +31,12 @@ InferCreationAttributes<User>
   declare profileImage: CreationOptional<string>
   declare totpSecret: CreationOptional<string>
   declare isActive: CreationOptional<boolean>
+
+  // deluxeToken stays only on deluxe members, whose own JWT must carry it for security.isDeluxe()
+  toJSON<T> (): T {
+    const { password, totpSecret, deluxeToken, ...publicFields } = super.toJSON<Record<string, unknown>>()
+    return (this.role === security.roles.deluxe ? { ...publicFields, deluxeToken } : publicFields) as T
+  }
 }
 
 const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start weakPasswordChallenge
