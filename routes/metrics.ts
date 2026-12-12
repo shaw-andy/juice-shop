@@ -15,6 +15,7 @@ import * as challengeUtils from '../lib/challengeUtils'
 import logger from '../lib/logger'
 import config from 'config'
 import * as utils from '../lib/utils'
+import * as security from '../lib/insecurity'
 import { totalCheatScore } from '../lib/antiCheat'
 import * as accuracy from '../lib/accuracy'
 import { reviewsCollection, ordersCollection } from '../data/mongodb'
@@ -81,8 +82,20 @@ export function observeFileUploadMetricsMiddleware () {
   }
 }
 
+function isAdminSession (req: Request) {
+  const token = utils.jwtFrom(req)
+  if (!token || !security.verify(token) || !security.wasIssued(token)) {
+    return false
+  }
+  return security.authenticatedUsers.get(token)?.data?.role === security.roles.admin
+}
+
 export function serveMetrics () {
   return async (req: Request, res: Response, next: NextFunction) => {
+    if (!isAdminSession(req)) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized' })
+      return
+    }
     challengeUtils.solveIf(challenges.exposedMetricsChallenge, () => {
       const userAgent = req.headers['user-agent'] ?? ''
       const ignoredUserAgents = config.get<string[]>('challenges.metricsIgnoredUserAgents')
