@@ -197,10 +197,33 @@ void describe('insecurity', () => {
   })
 
   void describe('hmac', () => {
-    void it('returns SHA-256 HMAC with "pa4qacea4VK9t9nGv7yZtwmj" as salt any input string', () => {
-      assert.equal(security.hmac('admin123'), '6be13e2feeada221f29134db71c0ab0be0e27eccfc0fb436ba4096ba73aafb20')
-      assert.equal(security.hmac('password'), 'da28fc4354f4a458508a461fbae364720c4249c27f10fccf68317fc4bf6531ed')
-      assert.equal(security.hmac(''), 'f052179ec5894a2e79befa8060cfcb517f1e14f7f6222af854377b6481ae953e')
+    void it('returns a deterministic SHA-256 HMAC for any input string', () => {
+      assert.match(security.hmac('admin123'), /^[0-9a-f]{64}$/)
+      assert.equal(security.hmac('admin123'), security.hmac('admin123'))
+      assert.notEqual(security.hmac('admin123'), security.hmac('password'))
+    })
+  })
+
+  void describe('hashSecurityAnswer', () => {
+    void it('returns a different salted verifier for the same answer', () => {
+      assert.match(security.hashSecurityAnswer('answer'), /^[0-9a-f]{32}:[0-9a-f]{64}$/)
+      assert.notEqual(security.hashSecurityAnswer('answer'), security.hashSecurityAnswer('answer'))
+    })
+  })
+
+  void describe('verifySecurityAnswer', () => {
+    void it('accepts the correct answer for a stored verifier', () => {
+      assert.equal(security.verifySecurityAnswer('answer', security.hashSecurityAnswer('answer')), true)
+    })
+
+    void it('rejects a wrong answer', () => {
+      assert.equal(security.verifySecurityAnswer('wrong', security.hashSecurityAnswer('answer')), false)
+    })
+
+    void it('rejects malformed or missing verifiers', () => {
+      assert.equal(security.verifySecurityAnswer('answer', security.hmac('answer')), false)
+      assert.equal(security.verifySecurityAnswer('answer', ''), false)
+      assert.equal(security.verifySecurityAnswer('answer', null), false)
     })
   })
 

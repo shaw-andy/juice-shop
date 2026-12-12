@@ -39,7 +39,25 @@ interface IAuthenticatedUsers {
 }
 
 export const hash = (data: string) => crypto.createHash('md5').update(data).digest('hex')
-export const hmac = (data: string) => crypto.createHmac('sha256', 'pa4qacea4VK9t9nGv7yZtwmj').update(data).digest('hex')
+// Never commit a value for this key: anyone holding it can test guesses against leaked verifiers offline.
+const hmacKey = process.env.SECURITY_ANSWER_KEY ?? crypto.randomBytes(32).toString('hex')
+export const hmac = (data: string) => crypto.createHmac('sha256', hmacKey).update(data).digest('hex')
+
+export const hashSecurityAnswer = (answer: string) => {
+  const salt = crypto.randomBytes(16)
+  const derived = crypto.scryptSync(hmac(answer), salt, 32)
+  return `${salt.toString('hex')}:${derived.toString('hex')}`
+}
+
+export const verifySecurityAnswer = (answer: string, stored?: string | null) => {
+  const [saltHex, derivedHex] = typeof stored === 'string' ? stored.split(':') : []
+  if (!saltHex || !derivedHex) {
+    return false
+  }
+  const expected = Buffer.from(derivedHex, 'hex')
+  const actual = crypto.scryptSync(hmac(answer), Buffer.from(saltHex, 'hex'), expected.length || 32)
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual)
+}
 
 export const cutOffPoisonNullByte = (str: string) => {
   const nullByte = '%00'
