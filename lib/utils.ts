@@ -70,8 +70,8 @@ const getCtfKey = () => {
     if (process.env.CTF_KEY !== undefined && process.env.CTF_KEY !== '') {
       cachedCtfKey = process.env.CTF_KEY
     } else {
-      const data = fs.readFileSync('ctf.key', 'utf8')
-      cachedCtfKey = data
+      cachedCtfKey = crypto.randomBytes(32).toString('hex')
+      logger.warn('No CTF_KEY set, so CTF flags use a random key that changes on every restart. Set CTF_KEY to the key your CTF scoreboard uses.')
     }
   }
   return cachedCtfKey

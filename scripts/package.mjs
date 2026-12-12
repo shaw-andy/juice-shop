@@ -69,7 +69,6 @@ const files = await glob([
   'LICENSE',
   '*.md',
   'package.json',
-  'ctf.key',
   'swagger.yml',
   'server.ts',
   'build/**',
