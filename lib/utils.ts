@@ -5,6 +5,7 @@
 
 import packageJson from '../package.json'
 import fs from 'node:fs'
+import path from 'node:path'
 import logger from './logger'
 import config from 'config'
 import download from 'download'
@@ -28,6 +29,16 @@ export const queryResultToJson = <T>(
     status,
     data
   }
+}
+
+// Returns null unless the file name is a single segment resolving to a direct child of the directory.
+export const resolveFileInDirectory = (directory: string, file: string): string | null => {
+  if (!file || file.includes('/') || file.includes('\\')) {
+    return null
+  }
+  const root = path.resolve(directory)
+  const filePath = path.resolve(root, file)
+  return path.dirname(filePath) === root ? filePath : null
 }
 
 export const isUrl = (url: string) => {
