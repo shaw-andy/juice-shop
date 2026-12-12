@@ -8,6 +8,13 @@ import { type Request, type Response } from 'express'
 import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 
+const selectableFields = ['id', 'email', 'lastLoginIp', 'profileImage'] as const
+type SelectableField = typeof selectableFields[number]
+
+function isSelectableField (field: string): field is SelectableField {
+  return (selectableFields as readonly string[]).includes(field)
+}
+
 export function retrieveLoggedInUser () {
   return (req: Request, res: Response) => {
     let user
@@ -17,27 +24,19 @@ export function retrieveLoggedInUser () {
       if (security.verify(req.cookies.token)) {
         user = security.authenticatedUsers.get(req.cookies.token)
 
-        // Parse the fields parameter into an array, splitting by comma.
-        // If not provided, both these variables will be undefined.
-        const fieldsParam = req.query?.fields as string | undefined
+        const fieldsParam = typeof req.query?.fields === 'string' ? req.query.fields : ''
         const requestedFields = fieldsParam ? fieldsParam.split(',').map(f => f.trim()) : []
 
-        let baseUser: any = {}
-
+        const baseUser: Partial<Record<SelectableField, unknown>> = {}
         if (requestedFields.length > 0) {
-          // When fields are specified, return only those fields
-          for (const field of requestedFields) {
-            if (user?.data[field as keyof typeof user.data] !== undefined) {
-              baseUser[field] = user?.data[field as keyof typeof user.data]
+          for (const field of requestedFields.filter(isSelectableField)) {
+            if (user?.data?.[field] !== undefined) {
+              baseUser[field] = user.data[field]
             }
           }
         } else {
-          // If no fields parameter, return standard fields (not password field)
-          baseUser = {
-            id: user?.data?.id,
-            email: user?.data?.email,
-            lastLoginIp: user?.data?.lastLoginIp,
-            profileImage: user?.data?.profileImage
+          for (const field of selectableFields) {
+            baseUser[field] = user?.data?.[field]
           }
         }
 
@@ -48,9 +47,6 @@ export function retrieveLoggedInUser () {
     } catch (err) {
       response = { user: emptyUser }
     }
-    // Solve passwordHashLeakChallenge when password field is included in response
-    challengeUtils.solveIf(challenges.passwordHashLeakChallenge, () => response?.user?.password)
-
     if (req.query.callback === undefined) {
       res.json(response)
     } else {
