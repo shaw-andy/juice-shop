@@ -601,6 +601,11 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
       })
     }
 
+    if (name === 'BasketItem') {
+      resource.update.write.before(basketItems.authorizeBasketItemWrite())
+      resource.delete.write.before(basketItems.authorizeBasketItemWrite())
+    }
+
     // fix the api difference between finale (fka epilogue) and previously used sequlize-restful
     resource.all.send.before((req: Request, res: Response, context: { instance: { status: string, data: any }, continue: any }) => {
       context.instance = {

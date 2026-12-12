@@ -158,16 +158,16 @@ void describe('/api/BasketItems/:id', () => {
     const createRes = await request(app)
       .post('/api/BasketItems')
       .set(authHeader)
-      .send({ ProductId: 8, quantity: 8 })
+      .send({ ProductId: 5, quantity: 1 })
     assert.equal(createRes.status, 200)
     assert.equal(createRes.body.data.BasketId, undefined)
 
     const res = await request(app)
       .put('/api/BasketItems/' + createRes.body.data.id)
       .set(authHeader)
-      .send({ BasketId: 3 })
+      .send({ BasketId: 2 })
     assert.equal(res.status, 200)
-    assert.equal(res.body.data.BasketId, 3)
+    assert.equal(res.body.data.BasketId, 2)
   })
 
   void it('PUT update product ID of basket item is forbidden', async () => {
