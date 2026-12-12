@@ -9,22 +9,33 @@ import * as security from '../lib/insecurity'
 
 async function retrieveUserList (req: Request, res: Response, next: NextFunction) {
   try {
-    const users = await UserModel.findAll()
+    const callerId = security.authenticatedUsers.from(req)?.data?.id
+    if (callerId === undefined || callerId === null) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized' })
+      return
+    }
+    const caller = await UserModel.findByPk(callerId)
+    if (caller?.role !== security.roles.admin) {
+      res.status(403).json({ status: 'error', message: 'Forbidden' })
+      return
+    }
+
+    const users = await UserModel.findAll({
+      attributes: { exclude: ['password', 'totpSecret', 'deluxeToken'] }
+    })
 
     res.json({
       status: 'success',
       data: users.map((user) => {
-        const userToken = security.authenticatedUsers.tokenOf(user)
         let lastLoginTime: number | null = null
-        if (userToken) {
-          const parsedToken = decode(userToken, { json: true })
-          lastLoginTime = parsedToken ? Math.floor(new Date(parsedToken?.iat ?? 0 * 1000).getTime()) : null
+        if (user.id === caller.id) {
+          const userToken = security.authenticatedUsers.tokenOf(user)
+          const parsedToken = userToken ? decode(userToken, { json: true }) : null
+          lastLoginTime = parsedToken?.iat ?? null
         }
 
         return {
           ...user.dataValues,
-          password: user.password?.replace(/./g, '*'),
-          totpSecret: user.totpSecret?.replace(/./g, '*'),
           lastLoginTime
         }
       })
