@@ -255,8 +255,10 @@ void describe('insecurity', () => {
       }
     })
 
-    void it('returns true for URLs containing allowed URLs', () => {
-      assert.equal(security.isRedirectAllowed('https://github.com/juice-shop/juice-shop/issues'), true)
+    void it('returns false for URLs that only contain allowed URLs', () => {
+      assert.equal(security.isRedirectAllowed('https://github.com/juice-shop/juice-shop/issues'), false)
+      assert.equal(security.isRedirectAllowed('https://evil.example/?next=https://github.com/juice-shop/juice-shop'), false)
+      assert.equal(security.isRedirectAllowed('//evil.example/https://github.com/juice-shop/juice-shop'), false)
     })
 
     void it('returns false for disallowed URLs', () => {
