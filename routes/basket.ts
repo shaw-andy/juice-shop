@@ -17,6 +17,9 @@ export function retrieveBasket () {
     try {
       const id = req.params.id
       const basket = await BasketModel.findOne({ where: { id }, include: [{ model: ProductModel, paranoid: false, as: 'Products' }] })
+      if (basket != null && !security.isBasketOwner(basket, security.authenticatedUsers.from(req))) {
+        return res.status(403).json({ status: 'error', message: 'Not allowed to access this basket.' })
+      }
       /* jshint eqeqeq:false */
       challengeUtils.solveIf(challenges.basketAccessChallenge, () => {
         const user = security.authenticatedUsers.from(req)
