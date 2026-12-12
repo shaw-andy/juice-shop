@@ -3,7 +3,8 @@ describe('/profile', () => {
     cy.login({ email: 'admin', password: 'admin123' })
   })
   describe('challenge "ssrfChallenge"', () => {
-    it('should be possible to request internal resources using image upload URL', () => {
+    // Profile image URLs are only fetched over HTTPS from public addresses, so internal resources are no longer reachable
+    xit('should be possible to request internal resources using image upload URL', () => {
       cy.visit('/profile')
 
       cy.get('#url').type(

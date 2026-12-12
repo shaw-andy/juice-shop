@@ -152,6 +152,7 @@ void describe('/profile/image/url', () => {
 void describe('/profile/image/url (with local mock server)', () => {
   let mockServer: http.Server
   let mockPort: number
+  let mockHits = 0
   let token: string
   let userId: number
 
@@ -166,6 +167,7 @@ void describe('/profile/image/url (with local mock server)', () => {
     const imageBuffer = fs.readFileSync(path.resolve(__dirname, '../files/validProfileImage.jpg'))
 
     mockServer = http.createServer((req, res) => {
+      mockHits++
       if (req.url?.includes('non-ok')) {
         res.statusCode = 404
         res.end()
@@ -219,29 +221,33 @@ void describe('/profile/image/url (with local mock server)', () => {
     assert.ok(res.headers.location?.endsWith('/profile'))
   })
 
-  void it('POST with PNG URL extension saves file using PNG extension', async () => {
+  void it('POST with loopback URL does not request it or save the response', async () => {
+    const hitsBefore = mockHits
     await request(app)
       .post('/profile/image/url')
       .set('Cookie', `token=${token}`)
       .field('imageUrl', `http://localhost:${mockPort}/photo.png`)
       .redirects(0)
 
+    assert.equal(mockHits, hitsBefore)
     assert.ok(
-      fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.png`),
-      `Expected file frontend/dist/frontend/assets/public/images/uploads/${userId}.png to exist`
+      !fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.png`),
+      `Expected file frontend/dist/frontend/assets/public/images/uploads/${userId}.png not to exist`
     )
   })
 
-  void it('POST with unrecognised URL extension defaults to JPG extension', async () => {
+  void it('POST with https loopback URL does not request it', async () => {
+    const hitsBefore = mockHits
     await request(app)
       .post('/profile/image/url')
       .set('Cookie', `token=${token}`)
-      .field('imageUrl', `http://localhost:${mockPort}/photo.bmp`)
+      .field('imageUrl', `https://localhost:${mockPort}/photo.gif`)
       .redirects(0)
 
+    assert.equal(mockHits, hitsBefore)
     assert.ok(
-      fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.jpg`),
-      `Expected file frontend/dist/frontend/assets/public/images/uploads/${userId}.jpg to exist`
+      !fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.gif`),
+      `Expected file frontend/dist/frontend/assets/public/images/uploads/${userId}.gif not to exist`
     )
   })
 })
