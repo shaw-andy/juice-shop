@@ -9,6 +9,7 @@ import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
 import * as security from '../../lib/insecurity'
+import { login } from './helpers/auth'
 
 let app: Express
 const authHeader = { Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' }
@@ -44,12 +45,22 @@ void describe('/api/Recycles', () => {
     assert.equal(res.body.data.err, 'Sorry, this endpoint is not supported.')
   })
 
-  void it('Will GET existing recycle from this endpoint', async () => {
-    // First create a recycle so we can GET it
-    await request(app)
+  void it('Will GET own existing recycle from this endpoint', async () => {
+    const email = 'recycler@juice-sh.op'
+    const password = 'placeholder-password'
+    const user = await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({ email, password, passwordRepeat: password })
+    assert.equal(user.status, 201)
+    const { token } = await login(app, { email, password })
+    const customerAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+
+    const created = await request(app)
       .post('/api/Recycles')
-      .set(authHeader)
+      .set(customerAuthHeader)
       .send({
+        UserId: user.body.data.id,
         quantity: 100,
         AddressId: '1',
         isPickup: false,
@@ -57,11 +68,13 @@ void describe('/api/Recycles', () => {
       })
 
     const res = await request(app)
-      .get('/api/Recycles/1')
+      .get('/api/Recycles/' + created.body.data.id)
+      .set(customerAuthHeader)
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
     const items = res.body.data
     assert.ok(Array.isArray(items))
+    assert.equal(items.length, 1)
     for (const item of items) {
       assert.equal(typeof item.id, 'number')
       assert.equal(typeof item.UserId, 'number')
