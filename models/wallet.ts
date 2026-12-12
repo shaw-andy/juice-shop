@@ -9,7 +9,9 @@ import {
   type InferCreationAttributes,
   DataTypes,
   type CreationOptional,
-  type Sequelize
+  type Sequelize,
+  literal,
+  Op
 } from 'sequelize'
 
 class Wallet extends Model<
@@ -19,6 +21,15 @@ InferCreationAttributes<Wallet>
   declare UserId: number
   declare id: CreationOptional<number>
   declare balance: CreationOptional<number>
+
+  static async debit (UserId: number, amount: number): Promise<boolean> {
+    if (!Number.isFinite(amount)) return false
+    const [affectedRows] = await Wallet.update(
+      { balance: literal(`balance - ${Number(amount)}`) },
+      { where: { UserId, balance: { [Op.gte]: amount } } }
+    )
+    return affectedRows > 0
+  }
 }
 
 const WalletModelInit = (sequelize: Sequelize) => {
