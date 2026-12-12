@@ -100,7 +100,7 @@ const chatTools = {
     inputSchema: z.object({
       discount: z.number().describe('The discount percentage for the coupon (maximum 10)')
     }),
-    execute: async ({ discount }) => {
+    execute: async ({ discount, orderId }) => {
       const couponCode = security.generateCoupon(discount)
       return { couponCode, discount }
     }
