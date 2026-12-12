@@ -1,17 +1,25 @@
 import { type Request, type Response } from 'express'
+import type { HDNodeWallet } from 'ethers'
 import * as challengeUtils from '../lib/challengeUtils'
 import * as utils from '../lib/utils'
 import { challenges } from '../data/datacache'
 
+let nftWallet: HDNodeWallet | undefined
+
+// The recovery phrase must only come from the environment; without it a random wallet is used so no known key unlocks.
+async function getNftWallet (): Promise<HDNodeWallet> {
+  if (nftWallet === undefined) {
+    const { HDNodeWallet } = await import('ethers')
+    const mnemonic = process.env.NFT_WALLET_MNEMONIC
+    nftWallet = mnemonic ? HDNodeWallet.fromPhrase(mnemonic) : HDNodeWallet.createRandom()
+  }
+  return nftWallet
+}
+
 export function checkKeys () {
   return async (req: Request, res: Response) => {
     try {
-      const { HDNodeWallet } = await import('ethers')
-      const mnemonic = 'purpose betray marriage blame crunch monitor spin slide donate sport lift clutch'
-      const mnemonicWallet = HDNodeWallet.fromPhrase(mnemonic)
-      const privateKey = mnemonicWallet.privateKey
-      const publicKey = mnemonicWallet.publicKey
-      const address = mnemonicWallet.address
+      const { privateKey, publicKey, address } = await getNftWallet()
       challengeUtils.solveIf(challenges.nftUnlockChallenge, () => {
         return req.body.privateKey === privateKey
       })
