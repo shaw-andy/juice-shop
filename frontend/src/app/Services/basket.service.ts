@@ -61,18 +61,22 @@ export class BasketService {
   }
 
   updateNumberOfCartItems () {
+    const guestQuantity = this.getGuestBasketItems().reduce((itemTotal, item) => itemTotal + item.quantity, 0)
     if (localStorage.getItem('token')) {
       this.find(parseInt(sessionStorage.getItem('bid'), 10)).subscribe({
         next: (basket) => {
-          this.itemTotal.next(basket.Products.reduce((itemTotal, product) => itemTotal + product.BasketItem.quantity, 0))
+          const accountQuantity = basket.Products.reduce((itemTotal, product) => itemTotal + product.BasketItem.quantity, 0)
+          this.itemTotal.next(accountQuantity + guestQuantity)
         },
-        error: (err) => { console.log(err) }
+        error: (err) => {
+          console.log(err)
+          this.itemTotal.next(guestQuantity)
+        }
       })
       return
     }
 
-    const guestBasketItems = this.getGuestBasketItems()
-    this.itemTotal.next(guestBasketItems.reduce((itemTotal, item) => itemTotal + item.quantity, 0))
+    this.itemTotal.next(guestQuantity)
   }
 
   getItemTotal (): Observable<any> {
@@ -165,20 +169,30 @@ export class BasketService {
 
         const mergeRequests = Array.from(mergedGuestBasketItems.entries()).map(([productId, quantity]) => {
           const existingBasketItem = existingProducts.get(productId)
-          if (existingBasketItem != null) {
-            return this.put(existingBasketItem.id, { quantity: existingBasketItem.quantity + quantity }).pipe(catchError(() => of(null)))
-          }
-          return this.save({ ProductId: productId, BasketId: targetBasketId, quantity }).pipe(catchError(() => of(null)))
+          const write = existingBasketItem != null
+            ? this.put(existingBasketItem.id, { quantity: existingBasketItem.quantity + quantity })
+            : this.save({ ProductId: productId, BasketId: targetBasketId, quantity })
+          return write.pipe(
+            map(() => productId),
+            catchError(() => of(null as number | null))
+          )
         })
 
         if (mergeRequests.length === 0) {
-          return of([])
+          return of([] as (number | null)[])
         }
 
         return forkJoin(mergeRequests)
       }),
-      tap(() => {
-        this.clearGuestBasket()
+      tap((savedProductIds: (number | null)[]) => {
+        const savedProductIdSet = new Set(savedProductIds.filter((productId): productId is number => productId != null))
+        const remainingGuestItems = this.getGuestBasketItems().filter(item => !savedProductIdSet.has(item.ProductId))
+        if (remainingGuestItems.length === 0) {
+          this.clearGuestBasket()
+          return
+        }
+        sessionStorage.setItem(this.guestBasketKey, JSON.stringify(remainingGuestItems))
+        this.updateNumberOfCartItems()
       }),
       map(() => void 0)
     )

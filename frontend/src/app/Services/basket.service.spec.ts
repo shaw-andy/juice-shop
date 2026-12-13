@@ -229,7 +229,55 @@ describe('BasketService', () => {
         postReq.flush({ data: {} })
 
         expect(completed).toBe(true)
-        expect(sessionStorage.getItem('guestBasket')).toBeNull()
+        expect(JSON.parse(sessionStorage.getItem('guestBasket'))).toEqual([
+            { ProductId: 1, quantity: 2 },
+            { ProductId: 1, quantity: 1 }
+        ])
+        sessionStorage.removeItem('guestBasket')
+        httpMock.verify()
+    })
+
+    it('should keep the guest basket when every merge write fails', () => {
+        const service = TestBed.inject(BasketService)
+        const httpMock = TestBed.inject(HttpTestingController)
+
+        localStorage.removeItem('token')
+        sessionStorage.setItem('guestBasket', JSON.stringify([
+            { ProductId: 4, quantity: 2 }
+        ]))
+
+        let completed = false
+        service.mergeGuestBasketIntoUserBasket(42).subscribe(() => {
+            completed = true
+        })
+
+        httpMock.expectOne('http://localhost:3000/rest/basket/42').flush({ data: { Products: [] } })
+        httpMock.expectOne('http://localhost:3000/api/BasketItems/').error(new ErrorEvent('Out of stock'), { status: 400, statusText: 'Bad Request' })
+
+        expect(completed).toBe(true)
+        expect(JSON.parse(sessionStorage.getItem('guestBasket'))).toEqual([{ ProductId: 4, quantity: 2 }])
+        sessionStorage.removeItem('guestBasket')
+        httpMock.verify()
+    })
+
+    it('should count unmerged guest items together with the account basket', () => {
+        const service = TestBed.inject(BasketService)
+        const httpMock = TestBed.inject(HttpTestingController)
+
+        localStorage.setItem('token', 'token')
+        sessionStorage.setItem('bid', '42')
+        sessionStorage.setItem('guestBasket', JSON.stringify([{ ProductId: 9, quantity: 4 }]))
+        const totals: number[] = []
+        service.getItemTotal().subscribe((t) => totals.push(t))
+
+        service.updateNumberOfCartItems()
+        httpMock.expectOne('http://localhost:3000/rest/basket/42').flush({
+            data: { Products: [{ BasketItem: { quantity: 2 } }] }
+        })
+
+        expect(totals).toEqual([6])
+        localStorage.removeItem('token')
+        sessionStorage.removeItem('guestBasket')
         httpMock.verify()
     })
 

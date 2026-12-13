@@ -178,6 +178,36 @@ describe('PurchaseBasketComponent', () => {
         expect(component.dataSource).toEqual([])
     })
 
+    it('should keep showing guest items that could not be merged into the account basket', () => {
+        component.showUnmergedGuestItems = true
+        basketService.find.mockReturnValue(of({
+            Products: [{ id: 1, name: 'Apple Juice', price: 2, deluxePrice: 1, image: 'apple.jpg', BasketItem: { id: 50, quantity: 1 } }]
+        }))
+        basketService.getGuestBasketItems.mockReturnValue([{ ProductId: 8, quantity: 3 }])
+        productService.get.mockReturnValue(of({ id: 8, name: 'Eggfruit Juice', price: 4, deluxePrice: 3, image: 'egg.jpg' }))
+
+        component.load()
+
+        expect(component.dataSource.length).toBe(2)
+        expect(component.dataSource[1].unmergedGuestItem).toBe(true)
+        expect(component.dataSource[1].BasketItem.quantity).toBe(3)
+        expect(component.itemTotal).toBe(14)
+    })
+
+    it('should change leftover guest items without calling the account basket API', () => {
+        component.showUnmergedGuestItems = true
+        basketService.getGuestBasketItems.mockReturnValue([{ ProductId: 8, quantity: 3 }])
+        const guestRow = { id: 8, unmergedGuestItem: true, BasketItem: { id: 8, quantity: 3 } }
+
+        component.inc(guestRow)
+        expect(basketService.updateGuestBasketItemQuantity).toHaveBeenCalledWith(8, 4)
+        expect(basketService.get).not.toHaveBeenCalled()
+
+        component.delete(guestRow)
+        expect(basketService.removeGuestBasketItem).toHaveBeenCalledWith(8)
+        expect(basketService.del).not.toHaveBeenCalled()
+    })
+
     it('should keep valid guest basket products when one guest product fetch fails', () => {
         localStorage.removeItem('token')
         basketService.getGuestBasketItems.mockReturnValue([

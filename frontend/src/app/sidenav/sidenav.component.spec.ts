@@ -179,10 +179,10 @@ describe('SidenavComponent', () => {
         expect(removeItemSpy).toHaveBeenCalledWith('itemTotal')
     })
 
-    it('should remove guest basket from session storage', () => {
+    it('should keep an unmerged guest basket in session storage', () => {
         const removeItemSpy = vi.spyOn(Storage.prototype, 'removeItem')
         component.logout()
-        expect(removeItemSpy).toHaveBeenCalledWith('guestBasket')
+        expect(removeItemSpy).not.toHaveBeenCalledWith('guestBasket')
     })
 
     it('should set the login status to be false via UserService', () => {
