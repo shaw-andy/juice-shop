@@ -50,6 +50,10 @@ export const unquote = function (str: string) {
   }
 }
 
+export const stripControlCharacters = function (str: string) {
+  return str ? str.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, '') : str // eslint-disable-line no-control-regex
+}
+
 export const trunc = function (str: string, length: number) {
   str = str.replace(/(\r\n|\n|\r)/gm, '')
   return (str.length > length) ? str.substr(0, length - 1) + '...' : str

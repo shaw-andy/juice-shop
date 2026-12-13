@@ -49,7 +49,7 @@ export function getUserProfile () {
       return
     }
 
-    let username = user.username
+    let username = utils.stripControlCharacters(user.username)
 
     const themeKey = config.get<string>('application.theme') as keyof typeof themes
     const theme = themes[themeKey] || themes['bluegrey-lightgreen']

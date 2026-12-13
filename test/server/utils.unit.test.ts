@@ -237,6 +237,20 @@ void describe('utils', () => {
     })
   })
 
+  void describe('stripControlCharacters', () => {
+    void it('removes line breaks and other control characters', () => {
+      assert.equal(utils.stripControlCharacters('a\nb\r\nc\rd\u2028e\u2029f\u0085g\u000bh\u0000i'), 'abcdefghi')
+    })
+
+    void it('keeps printable characters unchanged', () => {
+      assert.equal(utils.stripControlCharacters('<<a|ascript>alert(`xss`)</script> #{7*7} äöü'), '<<a|ascript>alert(`xss`)</script> #{7*7} äöü')
+    })
+
+    void it('passes through empty values', () => {
+      assert.equal(utils.stripControlCharacters(''), '')
+    })
+  })
+
   void describe('diceCoefficient', () => {
     void it('should return 1 for identical strings', () => {
       assert.equal(utils.diceCoefficient('abc', 'abc'), 1)
