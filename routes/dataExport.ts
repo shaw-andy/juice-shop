@@ -59,7 +59,6 @@ export function dataExport () {
             author: string
             productId: number
             likesCount: number
-            likedBy: string
           }>
           memories: Array<{
             imageUrl: string
@@ -91,13 +90,11 @@ export function dataExport () {
             author: string
             product: number
             likesCount: number
-            likedBy: string
           }) => ({
             message: review.message,
             author: review.author,
             productId: review.product,
-            likesCount: review.likesCount,
-            likedBy: review.likedBy
+            likesCount: review.likesCount
           }))
         }
 

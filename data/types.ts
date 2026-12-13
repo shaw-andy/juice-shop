@@ -28,7 +28,6 @@ export interface Review {
   text: string
   author: string
   liked: boolean
-  likedBy: string[]
 }
 
 export type Memory = MemoryModel
