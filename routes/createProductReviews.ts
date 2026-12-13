@@ -24,8 +24,7 @@ export function createProductReviews () {
         product: req.params.id,
         message: req.body.message,
         author: req.body.author,
-        likesCount: 0,
-        likedBy: []
+        likesCount: 0
       })
       return res.status(201).json({ status: 'success' })
     } catch (err: unknown) {

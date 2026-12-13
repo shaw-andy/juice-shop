@@ -8,7 +8,6 @@ import { type Request, type Response, type NextFunction } from 'express'
 import * as challengeUtils from '../lib/challengeUtils'
 import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
-import { type Review } from '../data/types'
 import * as db from '../data/mongodb'
 
 const sleep = async (ms: number) => await new Promise(resolve => setTimeout(resolve, ms))
@@ -26,32 +25,29 @@ export function likeProductReviews () {
       if (!review) {
         return res.status(404).json({ error: 'Not found' })
       }
+      const reviewId = review._id
+      const email = user.data.email
 
-      const likedBy = review.likedBy
-      if (likedBy.includes(user.data.email)) {
+      const alreadyLiked = await db.reviewLikesCollection.count({ reviewId, email })
+      if (alreadyLiked > 0) {
         return res.status(403).json({ error: 'Not allowed' })
       }
 
       await db.reviewsCollection.update(
-        { _id: id },
+        { _id: reviewId },
         { $inc: { likesCount: 1 } }
       )
 
       // Artificial wait for timing attack challenge
       await sleep(150)
       try {
-        const updatedReview: Review = await db.reviewsCollection.findOne({ _id: id })
-        const updatedLikedBy = updatedReview.likedBy
-        updatedLikedBy.push(user.data.email)
+        await db.reviewLikesCollection.insert({ reviewId, email })
 
-        const count = updatedLikedBy.filter(email => email === user.data.email).length
+        const count = await db.reviewLikesCollection.count({ reviewId, email })
         challengeUtils.solveIf(challenges.timingAttackChallenge, () => count > 2)
 
-        const result = await db.reviewsCollection.update(
-          { _id: id },
-          { $set: { likedBy: updatedLikedBy } }
-        )
-        res.json(result)
+        const updatedReview = await db.reviewsCollection.findOne({ _id: reviewId })
+        res.json({ likesCount: updatedReview.likesCount, liked: true })
       } catch (err) {
         res.status(500).json(err)
       }

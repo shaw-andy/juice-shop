@@ -458,8 +458,7 @@ async function createProducts () {
                   message: text,
                   author: datacache.users[author].email,
                   product: id,
-                  likesCount: 0,
-                  likedBy: []
+                  likesCount: 0
                 }).catch((err: unknown) => {
                   logger.error(`Could not insert Product Review ${text}: ${utils.getErrorMessage(err)}`)
                 })

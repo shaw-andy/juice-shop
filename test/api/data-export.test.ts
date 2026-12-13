@@ -177,12 +177,12 @@ void describe('/rest/user/data-export', () => {
     assert.equal(parsedData.reviews[0].author, 'jim@' + config.get<string>('application.domain'))
     assert.equal(parsedData.reviews[0].productId, 20)
     assert.equal(parsedData.reviews[0].likesCount, 0)
-    assert.equal(parsedData.reviews[0].likedBy[0], undefined)
+    assert.equal(parsedData.reviews[0].likedBy, undefined)
     assert.equal(parsedData.reviews[1].message, 'Fresh out of a replicator.')
     assert.equal(parsedData.reviews[1].author, 'jim@' + config.get<string>('application.domain'))
     assert.equal(parsedData.reviews[1].productId, 22)
     assert.equal(parsedData.reviews[1].likesCount, 0)
-    assert.equal(parsedData.reviews[1].likedBy[0], undefined)
+    assert.equal(parsedData.reviews[1].likedBy, undefined)
   })
 
   void it('Export data including memories without use of CAPTCHA', async () => {
@@ -273,12 +273,12 @@ void describe('/rest/user/data-export', () => {
     assert.equal(parsedData.reviews[0].author, 'jim@' + config.get<string>('application.domain'))
     assert.equal(parsedData.reviews[0].productId, 20)
     assert.equal(parsedData.reviews[0].likesCount, 0)
-    assert.equal(parsedData.reviews[0].likedBy[0], undefined)
+    assert.equal(parsedData.reviews[0].likedBy, undefined)
     assert.equal(parsedData.reviews[1].message, 'Fresh out of a replicator.')
     assert.equal(parsedData.reviews[1].author, 'jim@' + config.get<string>('application.domain'))
     assert.equal(parsedData.reviews[1].productId, 22)
     assert.equal(parsedData.reviews[1].likesCount, 0)
-    assert.equal(parsedData.reviews[1].likedBy[0], undefined)
+    assert.equal(parsedData.reviews[1].likedBy, undefined)
   })
 
   void it('Export data including memories with use of CAPTCHA', async () => {
