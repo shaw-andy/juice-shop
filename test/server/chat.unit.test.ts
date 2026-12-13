@@ -3,10 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { describe, it, mock } from 'node:test'
+import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import * as chat from '../../routes/chat'
-import { UserModel } from '../../models/user'
 import * as security from '../../lib/insecurity'
 
 void describe('chat', () => {
@@ -34,12 +33,7 @@ void describe('chat', () => {
   })
 
   void describe('buildSystemPrompt', () => {
-    void it('should include user name if provided', () => {
-      const prompt = chat.buildSystemPrompt('John Doe')
-      assert.ok(prompt.includes('The customer you are currently chatting with is John Doe.'))
-    })
-
-    void it('should not include user name if not provided', () => {
+    void it('should not include any customer name', () => {
       const prompt = chat.buildSystemPrompt()
       assert.ok(!prompt.includes('The customer you are currently chatting with is'))
     })
@@ -56,21 +50,6 @@ void describe('chat', () => {
       const req = { headers: { authorization: `Bearer ${token}` } }
       const userId = await chat.getUserId(req as any)
       assert.equal(userId, 42)
-    })
-  })
-
-  void describe('getUserNameFromToken', () => {
-    void it('should return undefined if no user ID is found', async () => {
-      const userName = await chat.getUserNameFromToken({ headers: {} } as any)
-      assert.equal(userName, undefined)
-    })
-
-    void it('should return username from database', async () => {
-      const token = security.authorize({ data: { id: 42 } })
-      const req = { headers: { authorization: `Bearer ${token}` } }
-      mock.method(UserModel, 'findByPk', async () => ({ username: 'jdoe' }))
-      const userName = await chat.getUserNameFromToken(req as any)
-      assert.equal(userName, 'jdoe')
     })
   })
 })
