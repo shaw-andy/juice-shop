@@ -53,16 +53,13 @@ export function filterChallenges (
       })
       // filter by search query
       .filter((challenge) => {
-        if (filterSetting.searchQuery === null) {
+        if (typeof filterSetting.searchQuery !== 'string') {
           return true
         }
+        const searchQuery = filterSetting.searchQuery.toLowerCase()
         return (
-          challenge.name
-            .toLowerCase()
-            .includes(filterSetting.searchQuery.toLowerCase()) ||
-          challenge.originalDescription
-            .toLowerCase()
-            .includes(filterSetting.searchQuery.toLowerCase())
+          challenge.name.toLowerCase().includes(searchQuery) ||
+          challenge.originalDescription.toLowerCase().includes(searchQuery)
         )
       })
       // filter by tutorial challenges
