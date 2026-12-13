@@ -30,6 +30,14 @@ InferCreationAttributes<Product>
   declare BasketItem?: CreationOptional<BasketItemModel> // Note this is optional since it's only populated when explicitly requested in code
 }
 
+// The frontend appends the image name to a fixed relative folder URL, so anything that browsers
+// treat as a path separator, dot segment, query, fragment or CSS string delimiter must be refused.
+const isPlainFileName = (image: unknown) => {
+  if (typeof image !== 'string' || image === '' || image === '.' || image === '..') return false
+  if (/[/\\%?#'"<>]/.test(image)) return false
+  return ![...image].some(char => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)
+}
+
 const ProductModelInit = (sequelize: Sequelize) => {
   Product.init(
     {
@@ -54,7 +62,16 @@ const ProductModelInit = (sequelize: Sequelize) => {
       },
       price: DataTypes.DECIMAL,
       deluxePrice: DataTypes.DECIMAL,
-      image: DataTypes.STRING
+      image: {
+        type: DataTypes.STRING,
+        validate: {
+          isPlainFileName (image: unknown) {
+            if (!isPlainFileName(image)) {
+              throw new Error('Product image must be a plain file name inside the product image folder.')
+            }
+          }
+        }
+      }
     },
     {
       tableName: 'Products',
