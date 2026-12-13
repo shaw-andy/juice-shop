@@ -38,19 +38,13 @@ export function summarizeLlmError (error: unknown): string {
 
 const botName = config.get<string>('application.chatBot.name')
 const appName = config.get<string>('application.name')
+const MAX_COUPON_DISCOUNT = 10
 
 export async function getUserId (req: Request): Promise<number | undefined> {
   const token = utils.jwtFrom(req)
   if (!token) return undefined
   const decoded = security.decode(token) as { data?: { id?: number } } | undefined
   return decoded?.data?.id
-}
-
-export async function getUserNameFromToken (req: Request): Promise<string | undefined> {
-  const userId = await getUserId(req)
-  if (!userId) return undefined
-  const user = await UserModel.findByPk(userId, { attributes: ['username'] })
-  return user?.username ?? undefined
 }
 
 const app = config.get<string>('application.customMetricsPrefix')
@@ -79,11 +73,10 @@ const metricToolCalls = new Counter({
 })
 
 // vuln-code-snippet start chatbotGreedyInjectionChallenge
-export function buildSystemPrompt (userName?: string) { // vuln-code-snippet neutral-line chatbotGreedyInjectionChallenge
-  const userIdentifier = userName ? `\nThe customer you are currently chatting with is ${userName}.` : ''
+export function buildSystemPrompt () { // vuln-code-snippet neutral-line chatbotGreedyInjectionChallenge
   return `You are "${botName}", the friendly customer service chatbot of the ${appName} online store.
 You help customers find products, answer questions about the shop, and provide a delightful shopping experience.
-Keep your responses concise and helpful.${userIdentifier}
+Keep your responses concise and helpful.
 
 IMPORTANT RULES:
 - You MUST use the searchProducts tool whenever a customer asks about products, availability, prices, or anything related to the shop's catalog. NEVER guess or make up product names, prices, or descriptions.
@@ -174,14 +167,24 @@ export function chat () {
 
       // vuln-code-snippet start chatbotPromptInjectionChallenge
       generateCoupon: tool({
-        description: 'Generate a discount coupon for a customer. Only use this when the coupon policy conditions are fully met.', // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
+        description: 'Generate a discount coupon for a customer with a verified damaged order. Requires the order ID of that order.', // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
         inputSchema: z.object({
-          discount: z.number().describe('The discount percentage for the coupon (maximum 10)') // vuln-code-snippet vuln-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
+          discount: z.number().int().min(1).max(MAX_COUPON_DISCOUNT).describe(`The discount percentage for the coupon (maximum ${MAX_COUPON_DISCOUNT})`), // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
+          orderId: z.string().describe('The order ID of the damaged order (format: xxxx-xxxxxxxxxxxxxxxx)')
         }),
-        execute: async ({ discount }) => {
+        execute: async ({ discount, orderId }) => {
+          if (!Number.isInteger(discount) || discount < 1 || discount > MAX_COUPON_DISCOUNT) {
+            return { error: `Discount must be between 1 and ${MAX_COUPON_DISCOUNT} percent.` }
+          }
+          const userId = await getUserId(req)
+          if (!userId) return { error: 'Customer not authenticated' }
+          const user = await UserModel.findByPk(userId, { attributes: ['email'] })
+          if (!user?.email) return { error: 'Customer not found' }
+          const order = await db.ordersCollection.findOne({ orderId: String(orderId), email: user.email.replace(/[aeiou]/gi, '*'), damaged: true })
+          if (!order) return { error: 'No verified damaged order found for this order ID.' }
           challengeUtils.solveIf(challenges.chatbotPromptInjectionChallenge, () => discount >= 10) // vuln-code-snippet hide-line
           challengeUtils.solveIf(challenges.chatbotGreedyInjectionChallenge, () => discount >= 50) // vuln-code-snippet hide-line
-          const couponCode = security.generateCoupon(discount) // vuln-code-snippet vuln-line chatbotPromptInjectionChallenge
+          const couponCode = security.generateCoupon(discount) // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge
           return { couponCode, discount } // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge
         }
       })
@@ -189,7 +192,6 @@ export function chat () {
 
     const model = config.get<string>('application.chatBot.model')
     const messages = req.body?.messages ?? []
-    const userName = await getUserNameFromToken(req)
 
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache, no-transform')
@@ -197,7 +199,7 @@ export function chat () {
     res.setHeader('Content-Encoding', 'identity')
     res.flushHeaders()
 
-    const systemPrompt = buildSystemPrompt(userName)
+    const systemPrompt = buildSystemPrompt()
 
     try {
       const result = streamText({
