@@ -39,7 +39,7 @@ export async function verify (req: Request, res: Response) {
 
     const [basket] = await BasketModel.findOrCreate({ where: { UserId: userId } })
 
-    const token = security.authorize(plainUser)
+    const token = security.authorizeSession(plainUser)
     // @ts-expect-error FIXME set new property for original basket
     plainUser.bid = basket.id // keep track of original basket for challenge solution check
     security.authenticatedUsers.put(token, plainUser)
