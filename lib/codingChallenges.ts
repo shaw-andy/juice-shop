@@ -1,6 +1,37 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import yaml from 'js-yaml'
 import logger from './logger'
+
+export interface CodingChallengeInfo {
+  fixes: Array<{ id: number, explanation?: string }>
+  hints?: string[]
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// js-yaml 3.x `load` resolves !!js/function and friends, so info files must only ever go through `safeLoad`
+export const parseCodingChallengeInfo = (content: string): CodingChallengeInfo => {
+  let document: unknown
+  try {
+    document = yaml.safeLoad(content)
+  } catch (error) {
+    logger.warn(`Ignoring unparseable coding challenge info: ${error instanceof Error ? error.message : String(error)}`)
+    return { fixes: [] }
+  }
+  if (!isPlainObject(document)) return { fixes: [] }
+  const fixes = Array.isArray(document.fixes)
+    ? document.fixes
+      .filter(isPlainObject)
+      .filter(fix => typeof fix.id === 'number')
+      .map(fix => ({ id: fix.id as number, explanation: typeof fix.explanation === 'string' ? fix.explanation : undefined }))
+    : []
+  const hints = Array.isArray(document.hints)
+    ? document.hints.filter((hint): hint is string => typeof hint === 'string')
+    : undefined
+  return { fixes, hints }
+}
 
 export const SNIPPET_PATHS = Object.freeze(['./server.ts', './routes', './lib', './data', './data/static/web3-snippets', './frontend/src/app', './models', './infrastructure'])
 

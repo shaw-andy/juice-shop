@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import { diffLines, structuredPatch } from 'diff'
-import yaml from 'js-yaml'
 
 import { retrieveCodeSnippet } from '../routes/vulnCodeSnippet'
+import { type CodingChallengeInfo as ChallengeInfo, parseCodingChallengeInfo } from '../lib/codingChallenges'
 
 const fixesPath = 'data/static/codefixes'
 const cacheFile = 'rsn/cache.json'
@@ -11,11 +11,6 @@ type CacheData = Record<string, {
   added: number[]
   removed: number[]
 }>
-
-interface ChallengeInfo {
-  fixes: Array<{ id: number, explanation: string }>
-  hints: string[]
-}
 
 interface DiffLine {
   type: 'added' | 'removed' | 'context'
@@ -132,7 +127,7 @@ function loadChallengeInfo (challengeName: string): ChallengeInfo | null {
   const infoPath = `${fixesPath}/${challengeName}.info.yml`
   if (!fs.existsSync(infoPath)) return null
   const content = fs.readFileSync(infoPath, 'utf-8')
-  return yaml.load(content) as ChallengeInfo
+  return parseCodingChallengeInfo(content)
 }
 
 function getFixExplanation (file: string, info: ChallengeInfo | null): string | null {
