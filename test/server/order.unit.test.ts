@@ -95,7 +95,7 @@ void describe('order', () => {
     assert.equal(err, error)
   })
 
-  void it('should call next with error if WalletModel.decrement fails', async () => {
+  void it('should call next with error if the wallet debit fails', async () => {
     const basket = {
       id: 1,
       Products: [{
@@ -113,9 +113,8 @@ void describe('order', () => {
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
     req.body.orderDetails = { paymentId: 'wallet' }
-    mock.method(WalletModel, 'findOne', async () => ({ balance: 1000 }))
-    const error = new Error('Wallet decrement error')
-    mock.method(WalletModel, 'decrement', async () => { throw error })
+    const error = new Error('Wallet debit error')
+    mock.method(WalletModel, 'update', async () => { throw error })
 
     const p = new Promise((resolve) => {
       next = (err: any) => { resolve(err) }
@@ -271,7 +270,7 @@ void describe('order', () => {
     mock.method(QuantityModel, 'update', async () => [1])
     req.body.UserId = 1
     req.body.orderDetails = { paymentId: 'wallet' }
-    mock.method(WalletModel, 'findOne', async () => ({ balance: 10 }))
+    mock.method(WalletModel, 'update', async () => [0])
 
     const p = new Promise((resolve) => {
       next = (err: any) => { resolve(err) }
