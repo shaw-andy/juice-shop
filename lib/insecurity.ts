@@ -52,6 +52,9 @@ export const cutOffPoisonNullByte = (str: string) => {
 export const isAuthorized = () => expressJwt(({ secret: publicKey }) as any)
 export const denyAll = () => expressJwt({ secret: '' + Math.random() } as any)
 export const authorize = (user = {}) => jwt.sign(user, privateKey, { expiresIn: '6h', algorithm: 'RS256' })
+// Session tokens are readable by any script on the page, so they must never carry the password hash, TOTP secret or deluxe token
+export const authorizeSession = ({ data, bid }: { data?: { id?: number, email?: string, role?: string }, bid?: number }) =>
+  authorize({ data: { id: data?.id, email: data?.email, role: data?.role }, ...(bid !== undefined && { bid }) })
 export const verify = (token: string) => token ? (jws.verify as ((token: string, secret: string) => boolean))(token, publicKey) : false
 export const decode = (token: string) => { return jws.decode(token)?.payload }
 
@@ -163,8 +166,10 @@ export const isAccounting = () => {
 }
 
 export const isDeluxe = (req: Request) => {
-  const decodedToken = verify(utils.jwtFrom(req)) && decode(utils.jwtFrom(req))
-  return decodedToken?.data?.role === roles.deluxe && decodedToken?.data?.deluxeToken && decodedToken?.data?.deluxeToken === deluxeToken(decodedToken?.data?.email)
+  const token = utils.jwtFrom(req)
+  const decodedToken = verify(token) && decode(token)
+  const membershipToken = decodedToken?.data?.deluxeToken ?? authenticatedUsers.get(token)?.data?.deluxeToken
+  return decodedToken?.data?.role === roles.deluxe && membershipToken && membershipToken === deluxeToken(decodedToken?.data?.email)
 }
 
 export const isCustomer = (req: Request) => {
