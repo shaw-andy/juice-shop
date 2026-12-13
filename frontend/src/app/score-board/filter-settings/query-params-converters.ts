@@ -1,29 +1,43 @@
 import type { Params } from '@angular/router'
 
-import { DEFAULT_FILTER_SETTING, type FilterSetting } from './FilterSetting'
+import { DEFAULT_FILTER_SETTING, type FilterSetting, type SolvedStatus } from './FilterSetting'
+
+const SOLVED_STATUSES: readonly SolvedStatus[] = ['solved', 'unsolved', 'partially-solved']
+
+// Angular parses a repeated query parameter (?a=1&a=2) into an array, so values from the URL are not guaranteed to be strings
+function firstString (value: unknown): string | undefined {
+  const candidate = Array.isArray(value) ? value[0] : value
+  return typeof candidate === 'string' ? candidate : undefined
+}
 
 export function fromQueryParams (queryParams: Readonly<Params>): FilterSetting {
   const filterSetting: FilterSetting = { ...structuredClone(DEFAULT_FILTER_SETTING) }
-  if (queryParams.searchQuery) {
-    filterSetting.searchQuery = queryParams.searchQuery
+  const searchQuery = firstString(queryParams.searchQuery)
+  if (searchQuery) {
+    filterSetting.searchQuery = searchQuery
   }
-  if (queryParams.difficulties) {
-    filterSetting.difficulties = queryParams.difficulties
+  const difficulties = firstString(queryParams.difficulties)
+  if (difficulties) {
+    filterSetting.difficulties = difficulties
       .split(',')
       .map((difficulty) => parseInt(difficulty, 10))
-      .filter((difficulty) => !isNaN(difficulty))
+      .filter((difficulty) => !isNaN(difficulty)) as FilterSetting['difficulties']
   }
-  if (queryParams.tags) {
-    filterSetting.tags = queryParams.tags.split(',')
+  const tags = firstString(queryParams.tags)
+  if (tags) {
+    filterSetting.tags = tags.split(',')
   }
-  if (queryParams.status) {
-    filterSetting.status = queryParams.status
+  const status = firstString(queryParams.status)
+  if (status && (SOLVED_STATUSES as readonly string[]).includes(status)) {
+    filterSetting.status = status as SolvedStatus
   }
-  if (queryParams.categories) {
-    filterSetting.categories = queryParams.categories.split(',')
+  const categories = firstString(queryParams.categories)
+  if (categories) {
+    filterSetting.categories = categories.split(',')
   }
-  if (queryParams.showDisabledChallenges !== undefined) {
-    filterSetting.showDisabledChallenges = queryParams.showDisabledChallenges === 'true'
+  const showDisabledChallenges = firstString(queryParams.showDisabledChallenges)
+  if (showDisabledChallenges !== undefined) {
+    filterSetting.showDisabledChallenges = showDisabledChallenges === 'true'
   }
 
   return filterSetting

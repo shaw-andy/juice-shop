@@ -40,6 +40,27 @@ describe('fromQueryParams', () => {
             showDisabledChallenges: false
         })
     })
+    it('should use the first value of repeated query params', () => {
+        expect(fromQueryParams({
+            searchQuery: ['jwt', 'token'],
+            difficulties: ['1,3', '5'],
+            status: ['solved', 'unsolved'],
+            tags: ['Danger Zone', 'Prerequisite'],
+            categories: ['XSS', 'Injection'],
+            showDisabledChallenges: ['false', 'true']
+        })).toEqual({
+            ...DEFAULT_FILTER_SETTING,
+            searchQuery: 'jwt',
+            difficulties: [1, 3],
+            status: 'solved',
+            tags: ['Danger Zone'],
+            categories: ['XSS'],
+            showDisabledChallenges: false
+        })
+    })
+    it('should ignore unknown status values', () => {
+        expect(fromQueryParams({ status: 'bogus' })).toEqual(DEFAULT_FILTER_SETTING)
+    })
 })
 
 describe('toQueryParams', () => {
