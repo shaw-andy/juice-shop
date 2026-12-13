@@ -183,6 +183,12 @@ describe('AboutComponent', () => {
         expect(galleryRef.addImage.mock.calls[0][0].src).toBe('assets/public/images/carousel/1.jpg')
     })
 
+    it('should request only a bounded page of the most recent feedbacks', () => {
+        component.populateSlideshowFromFeedbacks()
+
+        expect(feedbackService.find).toHaveBeenCalledWith({ sort: '-id', count: 20 })
+    })
+
     it('should cycle through the available carousel images when there are more feedbacks than images', () => {
         const feedbacks = Array.from({ length: 9 }, () => ({ comment: 'x', rating: 1 }))
         feedbackService.find.mockReturnValue(of(feedbacks))
