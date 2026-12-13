@@ -66,7 +66,8 @@ export class DeluxeUserComponent implements OnInit {
             if (logo.substring(0, 4) === 'http') {
               logo = decodeURIComponent(logo.substring(logo.lastIndexOf('/') + 1))
             }
-            this.logoSrc = `assets/public/images/${decalParam || logo}`
+            const decal = decalParam && /^[\w-]+(\.[\w-]+)*$/.test(decalParam) ? decalParam : undefined
+            this.logoSrc = `assets/public/images/${decal || logo}`
           }
         }
         if (decalParam) {
