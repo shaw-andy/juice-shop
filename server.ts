@@ -423,6 +423,10 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   app.post('/api/Feedbacks', utils.asyncHandler(verifyCaptcha()))
   /* Captcha Bypass challenge verification */
   app.post('/api/Feedbacks', verify.captchaBypassChallenge())
+  /* Challenges solved by the text of a new feedback or complaint */
+  app.post('/api/Feedbacks', verify.submittedTextChallenges('comment'))
+  app.post('/api/Complaints', verify.submittedTextChallenges('message'))
+  app.post('/api/Complaints', verify.systemPromptExtractionChallenge())
   /* User registration challenge verifications before finale takes over */
   app.post('/api/Users', (req: Request, res: Response, next: NextFunction) => {
     if (req.body.email !== undefined && req.body.password !== undefined && req.body.passwordRepeat !== undefined) {

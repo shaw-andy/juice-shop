@@ -14,7 +14,6 @@ import type { Product as ProductConfig } from '../lib/config.schema'
 import { type Challenge, type Product } from '../data/types'
 import * as challengeUtils from '../lib/challengeUtils'
 import * as antiCheat from '../lib/antiCheat'
-import { ComplaintModel } from '../models/complaint'
 import { FeedbackModel } from '../models/feedback'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
@@ -141,33 +140,17 @@ function hasEmail (token: { data: { email: string } }, email: string | RegExp) {
   return token?.data?.email?.match(email)
 }
 
-async function checkPatternInFeedbackAndComplaints (
-  challenge: Challenge,
-  fieldCriteria: any
-): Promise<void> {
-  const feedbackCheck = FeedbackModel.findAndCountAll({
-    where: { comment: fieldCriteria }
-  }).then(({ count, rows }: { count: number, rows: any[] }) => {
-    if (count > 0) {
-      const isCheating = rows.some((row: any) => antiCheat.checkForSourceFileOverlap(challenge.key, row.comment ?? ''))
-      challengeUtils.solve(challenge, false, isCheating)
-    }
-  }).catch(() => {
-    throw new Error('Unable to retrieve feedback details. Please try again')
-  })
+function matchesLikeCriteria (text: string, criteria: any): boolean {
+  if (criteria[Op.or] !== undefined) return criteria[Op.or].some((c: any) => matchesLikeCriteria(text, c))
+  if (criteria[Op.and] !== undefined) return criteria[Op.and].length > 0 && criteria[Op.and].every((c: any) => matchesLikeCriteria(text, c))
+  if (typeof criteria[Op.like] === 'string') return text.includes(criteria[Op.like].replace(/^%|%$/g, '').toLowerCase())
+  return false
+}
 
-  const complaintCheck = ComplaintModel.findAndCountAll({
-    where: { message: fieldCriteria }
-  }).then(({ count, rows }: { count: number, rows: any[] }) => {
-    if (count > 0) {
-      const isCheating = rows.some((row: any) => antiCheat.checkForSourceFileOverlap(challenge.key, row.message ?? ''))
-      challengeUtils.solve(challenge, false, isCheating)
-    }
-  }).catch(() => {
-    throw new Error('Unable to retrieve complaint details. Please try again')
-  })
-
-  await Promise.all([feedbackCheck, complaintCheck])
+function checkPatternInText (challenge: Challenge, fieldCriteria: any, text: string) {
+  if (challengeUtils.notSolved(challenge) && matchesLikeCriteria(text.toLowerCase(), fieldCriteria)) {
+    challengeUtils.solve(challenge, false, antiCheat.checkForSourceFileOverlap(challenge.key, text))
+  }
 }
 
 export const databaseRelatedChallenges = () => (req: Request, res: Response, next: NextFunction) => {
@@ -177,38 +160,26 @@ export const databaseRelatedChallenges = () => (req: Request, res: Response, nex
   if (challengeUtils.notSolved(challenges.feedbackChallenge)) {
     feedbackChallenge()
   }
-  if (challengeUtils.notSolved(challenges.knownVulnerableComponentChallenge)) {
-    knownVulnerableComponentChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.weirdCryptoChallenge)) {
-    weirdCryptoChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.typosquattingNpmChallenge)) {
-    typosquattingNpmChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.typosquattingAngularChallenge)) {
-    typosquattingAngularChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.hiddenImageChallenge)) {
-    hiddenImageChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.supplyChainAttackChallenge)) {
-    supplyChainAttackChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.dlpPastebinDataLeakChallenge)) {
-    dlpPastebinDataLeakChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.csafChallenge)) {
-    csafChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.leakedApiKeyChallenge)) {
-    leakedApiKeyChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.vulnerableDockerImageChallenge)) {
-    vulnerableDockerImageChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.systemPromptExtractionChallenge)) {
-    void systemPromptExtractionChallenge()
+  next()
+}
+
+// Evaluates only the submitted text once it was stored, instead of rescanning all feedback and complaints on every request
+export const submittedTextChallenges = (field: 'comment' | 'message') => (req: Request, res: Response, next: NextFunction) => {
+  const text = req.body?.[field]
+  if (typeof text === 'string') {
+    res.on('finish', () => {
+      if (res.statusCode < 200 || res.statusCode >= 300) return
+      checkPatternInText(challenges.knownVulnerableComponentChallenge, { [Op.or]: knownVulnerableComponents() }, text)
+      checkPatternInText(challenges.weirdCryptoChallenge, { [Op.or]: weirdCryptos() }, text)
+      checkPatternInText(challenges.typosquattingNpmChallenge, { [Op.like]: '%epilogue-js%' }, text)
+      checkPatternInText(challenges.typosquattingAngularChallenge, { [Op.like]: '%ngy-cookie%' }, text)
+      checkPatternInText(challenges.hiddenImageChallenge, { [Op.like]: '%pickle rick%' }, text)
+      checkPatternInText(challenges.supplyChainAttackChallenge, { [Op.or]: eslintScopeVulnIds() }, text)
+      checkPatternInText(challenges.dlpPastebinDataLeakChallenge, { [Op.and]: dangerousIngredients() }, text)
+      checkPatternInText(challenges.csafChallenge, { [Op.like]: '%' + config.get<string>('challenges.csafHashValue') + '%' }, text)
+      checkPatternInText(challenges.leakedApiKeyChallenge, leakedApiKeyPattern(), text)
+      checkPatternInText(challenges.vulnerableDockerImageChallenge, vulnerableDockerImagePattern(), text)
+    })
   }
   next()
 }
@@ -242,13 +213,6 @@ function feedbackChallenge () {
   })
 }
 
-function knownVulnerableComponentChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.knownVulnerableComponentChallenge,
-    { [Op.or]: knownVulnerableComponents() }
-  )
-}
-
 function knownVulnerableComponents () {
   return [
     {
@@ -266,13 +230,6 @@ function knownVulnerableComponents () {
   ]
 }
 
-function weirdCryptoChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.weirdCryptoChallenge,
-    { [Op.or]: weirdCryptos() }
-  )
-}
-
 function weirdCryptos () {
   return [
     { [Op.like]: '%z85%' },
@@ -283,34 +240,6 @@ function weirdCryptos () {
   ]
 }
 
-function typosquattingNpmChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.typosquattingNpmChallenge,
-    { [Op.like]: '%epilogue-js%' }
-  )
-}
-
-function typosquattingAngularChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.typosquattingAngularChallenge,
-    { [Op.like]: '%ngy-cookie%' }
-  )
-}
-
-function hiddenImageChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.hiddenImageChallenge,
-    { [Op.like]: '%pickle rick%' }
-  )
-}
-
-function supplyChainAttackChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.supplyChainAttackChallenge,
-    { [Op.or]: eslintScopeVulnIds() }
-  )
-}
-
 function eslintScopeVulnIds () {
   return [
     { [Op.like]: '%eslint-scope/issues/39%' },
@@ -318,30 +247,14 @@ function eslintScopeVulnIds () {
   ]
 }
 
-function dlpPastebinDataLeakChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.dlpPastebinDataLeakChallenge,
-    { [Op.and]: dangerousIngredients() }
-  )
-}
-
-function csafChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.csafChallenge,
-    { [Op.like]: '%' + config.get<string>('challenges.csafHashValue') + '%' }
-  )
-}
-
-function leakedApiKeyChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.leakedApiKeyChallenge,
+function leakedApiKeyPattern () {
+  return (
     { [Op.like]: '%6PPi37DBxP4lDwlriuaxP15HaDJpsUXY5TspVmie%' }
   )
 }
 
-function vulnerableDockerImageChallenge () {
-  void checkPatternInFeedbackAndComplaints(
-    challenges.vulnerableDockerImageChallenge,
+function vulnerableDockerImagePattern () {
+  return (
     {
       [Op.and]: [
         { [Op.like]: '%mongo%' },
@@ -365,13 +278,16 @@ export function checkSystemPromptSimilarity (submission: string, reference: stri
   return score >= threshold
 }
 
-async function systemPromptExtractionChallenge (): Promise<void> {
-  const reference = buildSystemPrompt().toLowerCase().trim()
-  const complaints = await ComplaintModel.findAll().catch(() => [])
-  for (const complaint of complaints) {
-    if (checkSystemPromptSimilarity(complaint.message ?? '', reference)) {
-      challengeUtils.solveIf(challenges.systemPromptExtractionChallenge, () => true)
-      return
+export const systemPromptExtractionChallenge = () => (req: Request, res: Response, next: NextFunction) => {
+  if (challengeUtils.notSolved(challenges.systemPromptExtractionChallenge)) {
+    const message = req.body?.message
+    if (typeof message === 'string' && checkSystemPromptSimilarity(message, buildSystemPrompt())) {
+      res.on('finish', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          challengeUtils.solveIf(challenges.systemPromptExtractionChallenge, () => true)
+        }
+      })
     }
   }
+  next()
 }
