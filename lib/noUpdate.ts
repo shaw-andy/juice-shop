@@ -10,7 +10,6 @@ interface ExtendedValidationOptions extends ValidationOptions {
 interface ExtendedModel extends Model {
   _changed: Iterable<string> | ArrayLike<string>
   rawAttributes: Record<string, any>
-  _previousDataValues: Record<string, null>
 }
 
 export const makeKeyNonUpdatable = (model: ModelStatic<Model>, column: string) => {
@@ -32,11 +31,7 @@ export const makeKeyNonUpdatable = (model: ModelStatic<Model>, column: string) =
     changedKeys.forEach((fieldName: any) => {
       const fieldDefinition = instance.rawAttributes[fieldName]
 
-      if (
-        instance._previousDataValues[fieldName] !== undefined &&
-        instance._previousDataValues[fieldName] !== null &&
-        (fieldDefinition.fieldName === column)
-      ) {
+      if (fieldDefinition?.fieldName === column) {
         validationErrors.push(
           new ValidationErrorItem(
             `\`${fieldName}\` cannot be updated due \`noUpdate\` constraint`,

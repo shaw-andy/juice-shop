@@ -34,7 +34,7 @@ export function addBasketItem () {
     }
 
     const user = security.authenticatedUsers.from(req)
-    if (user && basketIds[0] && basketIds[0] !== 'undefined' && Number(user.bid) != Number(basketIds[0])) { // eslint-disable-line eqeqeq
+    if (!user?.bid || basketIds.length === 0 || Number(user.bid) !== Number(basketIds[0]) || !isBasketId(basketIds[basketIds.length - 1])) {
       res.status(401).send('{\'error\' : \'Invalid BasketId\'}')
     } else {
       const basketItem = {
@@ -67,7 +67,10 @@ export function quantityCheckBeforeBasketItemUpdate () {
     try {
       const item = await BasketItemModel.findOne({ where: { id: req.params.id } })
       const user = security.authenticatedUsers.from(req)
-      challengeUtils.solveIf(challenges.basketManipulateChallenge, () => { return user && req.body.BasketId && user.bid != req.body.BasketId }) // eslint-disable-line eqeqeq
+      if (!user?.bid || (item != null && Number(item.BasketId) !== Number(user.bid))) {
+        res.status(401).send('{\'error\' : \'Invalid BasketId\'}')
+        return
+      }
       if (req.body.quantity) {
         if (item == null) {
           throw new Error('No such item found!')
@@ -80,6 +83,11 @@ export function quantityCheckBeforeBasketItemUpdate () {
       next(error)
     }
   }
+}
+
+function isBasketId (value: unknown) {
+  const id = Number(value)
+  return Number.isInteger(id) && id > 0
 }
 
 async function quantityCheck (req: Request, res: Response, next: NextFunction, id: number, quantity: number) {

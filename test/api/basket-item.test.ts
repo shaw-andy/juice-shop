@@ -9,6 +9,7 @@ import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { BasketItemModel } from '../../models/basketitem'
 
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
@@ -154,20 +155,43 @@ void describe('/api/BasketItems/:id', () => {
     assert.deepEqual(res.body.errors, [{ field: 'BasketId', message: '`BasketId` cannot be updated due `noUpdate` constraint' }])
   })
 
-  void it('PUT update basket ID of basket item without basket ID', async () => {
-    const createRes = await request(app)
+  void it('POST new basket item without basket ID is forbidden', async () => {
+    const res = await request(app)
       .post('/api/BasketItems')
       .set(authHeader)
       .send({ ProductId: 8, quantity: 8 })
-    assert.equal(createRes.status, 200)
-    assert.equal(createRes.body.data.BasketId, undefined)
+    assert.equal(res.status, 401)
+    assert.equal(res.text, "{'error' : 'Invalid BasketId'}")
+  })
+
+  void it('POST new basket item with null basket ID is forbidden', async () => {
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: null, ProductId: 8, quantity: 8 })
+    assert.equal(res.status, 401)
+  })
+
+  void it('PUT update basket item in another customer\'s basket is forbidden', async () => {
+    const item = await BasketItemModel.create({ BasketId: 1, ProductId: 8, quantity: 1 })
 
     const res = await request(app)
-      .put('/api/BasketItems/' + createRes.body.data.id)
+      .put('/api/BasketItems/' + item.id)
       .set(authHeader)
-      .send({ BasketId: 3 })
-    assert.equal(res.status, 200)
-    assert.equal(res.body.data.BasketId, 3)
+      .send({ quantity: 2 })
+    assert.equal(res.status, 401)
+    assert.equal((await BasketItemModel.findByPk(item.id))?.quantity, 1)
+  })
+
+  void it('PUT assigning a basket to a basket item without basket ID is forbidden', async () => {
+    const item = await BasketItemModel.create({ ProductId: 10, quantity: 1 } as BasketItemModel)
+
+    const res = await request(app)
+      .put('/api/BasketItems/' + item.id)
+      .set(authHeader)
+      .send({ BasketId: 1 })
+    assert.equal(res.status, 401)
+    assert.equal((await BasketItemModel.findByPk(item.id))?.BasketId, null)
   })
 
   void it('PUT update product ID of basket item is forbidden', async () => {

@@ -113,7 +113,7 @@ void describe('noUpdate', () => {
     })
   })
 
-  void it('should not throw when previous value is null or undefined', () => {
+  void it('should throw when previous value is null or undefined', () => {
     const model: any = {
       addHook: mock.fn()
     }
@@ -132,13 +132,13 @@ void describe('noUpdate', () => {
     }
 
     const options: any = { validate: true }
-    assert.doesNotThrow(() => {
+    assert.throws(() => {
       hook(instance, options)
-    })
+    }, { name: 'SequelizeValidationError' })
 
     instance._previousDataValues.testColumn = undefined
-    assert.doesNotThrow(() => {
+    assert.throws(() => {
       hook(instance, options)
-    })
+    }, { name: 'SequelizeValidationError' })
   })
 })
