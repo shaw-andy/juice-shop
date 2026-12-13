@@ -16,6 +16,8 @@ import {
 import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 
+export const MAX_FEEDBACK_COMMENT_LENGTH = 500
+
 class Feedback extends Model<
 InferAttributes<Feedback>,
 InferCreationAttributes<Feedback>
@@ -38,6 +40,9 @@ const FeedbackModelInit = (sequelize: Sequelize) => {
       },
       comment: {
         type: DataTypes.STRING,
+        validate: {
+          len: [0, MAX_FEEDBACK_COMMENT_LENGTH]
+        },
         set (comment: string) {
           let sanitizedComment: string
           if (utils.isChallengeEnabled(challenges.persistedXssFeedbackChallenge)) {

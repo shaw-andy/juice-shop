@@ -104,7 +104,7 @@ export class AboutComponent implements OnInit {
 
   populateSlideshowFromFeedbacks () {
     this.feedbackService
-      .find()
+      .find({ sort: '-id', count: 20 })
       .pipe(
         catchError((err) => {
           console.error(err)

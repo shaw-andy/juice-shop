@@ -29,6 +29,38 @@ void describe('/api/Feedbacks', () => {
     assert.equal(res.status, 200)
   })
 
+  void it('GET all feedback returns at most 100 entries even when more are requested', async () => {
+    const res = await request(app)
+      .get('/api/Feedbacks?count=100000')
+    assert.equal(res.status, 200)
+    assert.ok(res.body.data.length <= 100)
+    assert.ok(res.headers['content-range']?.startsWith('items 0-'))
+  })
+
+  void it('GET all feedback honors a smaller requested page size', async () => {
+    const res = await request(app)
+      .get('/api/Feedbacks?count=2&sort=-id')
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.length, 2)
+    assert.ok(res.body.data[0].id > res.body.data[1].id)
+  })
+
+  void it('POST feedback with a comment longer than 500 characters fails', async () => {
+    const captchaRes = await request(app)
+      .get('/rest/captcha')
+
+    const res = await request(app)
+      .post('/api/Feedbacks')
+      .set(jsonHeader)
+      .send({
+        comment: 'A'.repeat(501),
+        rating: 1,
+        captchaId: captchaRes.body.captchaId,
+        captcha: captchaRes.body.answer
+      })
+    assert.equal(res.status, 400)
+  })
+
   void it('POST sanitizes unsafe HTML from comment', async () => {
     const captchaRes = await request(app)
       .get('/rest/captcha')

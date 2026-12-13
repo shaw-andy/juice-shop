@@ -167,6 +167,8 @@ void collectDurationPromise('validatePreconditions', validatePreconditions)()
 void collectDurationPromise('cleanupFtpFolder', cleanupFtpFolder)()
 void collectDurationPromise('validateConfig', validateConfig)({})
 
+const MAX_FEEDBACK_PAGE_SIZE = 100
+
 function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   /* Locals */
   app.locals.captchaId = 0
@@ -473,6 +475,9 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   app.get('/api/Deliverys/:id', utils.asyncHandler(delivery.getDeliveryMethod()))
   // vuln-code-snippet end changeProductChallenge
 
+  /* Throttle anonymous feedback creation while still allowing the CAPTCHA bypass challenge (10 posts within 20 seconds) */
+  app.post('/api/Feedbacks', rateLimit({ windowMs: 60 * 1000, max: 30, validate: false }))
+
   /* Verify the 2FA Token */
   app.post('/rest/2fa/verify',
     rateLimit({ windowMs: 5 * 60 * 1000, max: 100, validate: false }),
@@ -535,6 +540,15 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
       }) // vuln-code-snippet neutral-line registerAdminChallenge
     } // vuln-code-snippet neutral-line registerAdminChallenge
     // vuln-code-snippet end registerAdminChallenge
+
+    if (name === 'Feedback') {
+      resource.pagination = true
+      resource.list.fetch.before((req: Request, res: Response, context: { count?: number, continue: any }) => {
+        const requested = Number(req.query.count)
+        context.count = Number.isInteger(requested) && requested > 0 ? Math.min(requested, MAX_FEEDBACK_PAGE_SIZE) : MAX_FEEDBACK_PAGE_SIZE
+        return context.continue
+      })
+    }
 
     // translate challenge descriptions on-the-fly
     if (name === 'Challenge') {
