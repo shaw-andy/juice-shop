@@ -9,23 +9,36 @@ import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
 import * as security from '../../lib/insecurity'
+import { login, register } from './helpers/auth'
 
 let app: Express
 const authHeader = { Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' }
+let customerHeader: Record<string, string>
+let customerAddressId: number
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+
+  const credentials = { email: 'recycler@example.com', password: 'placeholder-password' }
+  await register(app, credentials)
+  const { token } = await login(app, credentials)
+  customerHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+  const address = await request(app)
+    .post('/api/Addresss')
+    .set(customerHeader)
+    .send({ fullName: 'Recycler', mobileNum: '9800000000', zipCode: 'NX 101', streetAddress: '1 Pickup Lane', city: 'NYC', state: 'NY', country: 'USA' })
+  customerAddressId = address.body.data.id
 }, { timeout: 60000 })
 
 void describe('/api/Recycles', () => {
   void it('POST new recycle', async () => {
     const res = await request(app)
       .post('/api/Recycles')
-      .set(authHeader)
+      .set(customerHeader)
       .send({
         quantity: 200,
-        AddressId: '1',
+        AddressId: customerAddressId,
         isPickup: true,
         date: '2017-05-31'
       })
@@ -34,6 +47,45 @@ void describe('/api/Recycles', () => {
     assert.equal(typeof res.body.data.id, 'number')
     assert.equal(typeof res.body.data.createdAt, 'string')
     assert.equal(typeof res.body.data.updatedAt, 'string')
+  })
+
+  void it('POST new recycle ignores a UserId in the request body', async () => {
+    const res = await request(app)
+      .post('/api/Recycles')
+      .set(customerHeader)
+      .send({
+        quantity: 300,
+        UserId: 1,
+        AddressId: customerAddressId,
+        isPickup: true,
+        date: '2017-05-31'
+      })
+    assert.equal(res.status, 201)
+    assert.notEqual(res.body.data.UserId, 1)
+  })
+
+  void it('POST new recycle with an address of another user is refused', async () => {
+    const res = await request(app)
+      .post('/api/Recycles')
+      .set(customerHeader)
+      .send({
+        quantity: 400,
+        AddressId: 1,
+        isPickup: true,
+        date: '2017-05-31'
+      })
+    assert.equal(res.status, 400)
+  })
+
+  void it('POST new recycle without a user session is refused', async () => {
+    const res = await request(app)
+      .post('/api/Recycles')
+      .set(authHeader)
+      .send({
+        quantity: 500,
+        isPickup: false
+      })
+    assert.equal(res.status, 401)
   })
 
   void it('Will prevent GET all recycles from this endpoint', async () => {
@@ -48,10 +100,10 @@ void describe('/api/Recycles', () => {
     // First create a recycle so we can GET it
     await request(app)
       .post('/api/Recycles')
-      .set(authHeader)
+      .set(customerHeader)
       .send({
         quantity: 100,
-        AddressId: '1',
+        AddressId: customerAddressId,
         isPickup: false,
         date: '2017-06-01'
       })
