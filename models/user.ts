@@ -31,7 +31,14 @@ InferCreationAttributes<User>
   declare profileImage: CreationOptional<string>
   declare totpSecret: CreationOptional<string>
   declare isActive: CreationOptional<boolean>
+
+  toPublicJSON () {
+    const { password, totpSecret, deluxeToken, ...publicAttributes } = this.get({ plain: true })
+    return publicAttributes
+  }
 }
+
+const credentialAttributes = ['password', 'totpSecret', 'deluxeToken']
 
 const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start weakPasswordChallenge
   User.init(
@@ -137,4 +144,4 @@ const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start wea
   })
 }
 
-export { User as UserModel, UserModelInit }
+export { User as UserModel, UserModelInit, credentialAttributes }

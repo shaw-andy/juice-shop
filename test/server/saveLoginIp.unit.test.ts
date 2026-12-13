@@ -33,7 +33,7 @@ void describe('saveLoginIp', () => {
     mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1 } }))
     req.headers['true-client-ip'] = ['1.1.1.1', '2.2.2.2']
     const findByPkMock = mock.method(UserModel, 'findByPk', async () => ({
-      update: mock.fn(async (data: any) => data)
+      update: mock.fn(async (data: any) => ({ toPublicJSON: () => data }))
     }))
 
     await saveLoginIp()(req, res, next)
@@ -42,6 +42,7 @@ void describe('saveLoginIp', () => {
     const updateCall = findByPkMock.mock.calls[0].result as any
     const updateMock = (await updateCall).update
     assert.equal(updateMock.mock.calls[0].arguments[0].lastLoginIp, '1.1.1.1')
+    assert.deepEqual(res.json.mock.calls[0].arguments[0], { lastLoginIp: '1.1.1.1' })
   })
 
   void it('should call next with error if update fails', async () => {

@@ -5,7 +5,7 @@
 
 import { type Request, type Response, type NextFunction } from 'express'
 import { MemoryModel } from '../models/memory'
-import { UserModel } from '../models/user'
+import { UserModel, credentialAttributes } from '../models/user'
 
 export function addMemory () {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -21,7 +21,7 @@ export function addMemory () {
 
 export function getMemories () {
   return async (req: Request, res: Response, next: NextFunction) => {
-    const memories = await MemoryModel.findAll({ include: [UserModel] })
+    const memories = await MemoryModel.findAll({ include: [{ model: UserModel, attributes: { exclude: credentialAttributes } }] })
     res.status(200).json({ status: 'success', data: memories })
   }
 }
