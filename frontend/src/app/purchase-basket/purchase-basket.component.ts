@@ -38,6 +38,7 @@ export class PurchaseBasketComponent implements OnInit {
   @Input() public allowEdit = false
   @Input() public displayTotal = false
   @Input() public totalPrice = true
+  @Input() public showUnmergedGuestItems = false
   @Output() emitTotal = new EventEmitter()
   @Output() emitProductCount = new EventEmitter()
   public tableColumns = ['image', 'product', 'quantity', 'price']
@@ -83,11 +84,12 @@ export class PurchaseBasketComponent implements OnInit {
           })
         }
         this.dataSource = basket.Products
-
-        this.itemTotal = basket.Products.reduce((itemTotal, product) => itemTotal + product.price * product.BasketItem.quantity, 0)
-
-        this.bonus = basket.Products.reduce((bonusPoints, product) => bonusPoints + Math.round(product.price / 10) * product.BasketItem.quantity, 0)
-        this.sendToParent(this.dataSource.length)
+        const guestBasketItems = this.showUnmergedGuestItems ? this.basketService.getGuestBasketItems() : []
+        if (guestBasketItems.length > 0) {
+          this.appendUnmergedGuestItems(guestBasketItems)
+          return
+        }
+        this.publishTotals()
       },
       error: (err) => { console.log(err) }
     })
@@ -126,15 +128,60 @@ export class PurchaseBasketComponent implements OnInit {
             }
           })
 
-        this.itemTotal = this.dataSource.reduce((itemTotal, product) => itemTotal + product.price * product.BasketItem.quantity, 0)
-        this.bonus = this.dataSource.reduce((bonusPoints, product) => bonusPoints + Math.round(product.price / 10) * product.BasketItem.quantity, 0)
-        this.sendToParent(this.dataSource.length)
+        this.publishTotals()
       },
       error: (err) => { console.log(err) }
     })
   }
 
-  delete (id) {
+  private appendUnmergedGuestItems (guestBasketItems: { ProductId: number, quantity: number }[]) {
+    const guestProductRequests = guestBasketItems.map(item => {
+      return this.productService.get(item.ProductId).pipe(
+        map(product => ({ product, quantity: item.quantity })),
+        catchError(() => of(null))
+      )
+    })
+
+    forkJoin(guestProductRequests).subscribe({
+      next: (productResults) => {
+        const unmergedRows = productResults
+          .filter(result => result != null)
+          .map(result => {
+            const price = this.isDeluxe() ? result.product.deluxePrice : result.product.price
+            return {
+              ...result.product,
+              price,
+              unmergedGuestItem: true,
+              BasketItem: {
+                id: result.product.id,
+                quantity: result.quantity
+              }
+            }
+          })
+        this.dataSource = [...this.dataSource, ...unmergedRows]
+        this.publishTotals()
+      },
+      error: (err) => {
+        console.log(err)
+        this.publishTotals()
+      }
+    })
+  }
+
+  private publishTotals () {
+    this.itemTotal = this.dataSource.reduce((itemTotal, product) => itemTotal + product.price * product.BasketItem.quantity, 0)
+    this.bonus = this.dataSource.reduce((bonusPoints, product) => bonusPoints + Math.round(product.price / 10) * product.BasketItem.quantity, 0)
+    this.sendToParent(this.dataSource.length)
+  }
+
+  delete (idOrRow) {
+    if (idOrRow?.unmergedGuestItem) {
+      this.basketService.removeGuestBasketItem(idOrRow.id)
+      this.load()
+      this.basketService.updateNumberOfCartItems()
+      return
+    }
+    const id = idOrRow?.BasketItem ? idOrRow.BasketItem.id : idOrRow
     if (localStorage.getItem('token') == null) {
       this.basketService.removeGuestBasketItem(id)
       this.load()
@@ -151,11 +198,29 @@ export class PurchaseBasketComponent implements OnInit {
   }
 
   inc (id) {
-    this.addToQuantity(id, 1)
+    if (id?.unmergedGuestItem) {
+      this.changeUnmergedGuestQuantity(id.id, 1)
+      return
+    }
+    this.addToQuantity(id?.BasketItem ? id.BasketItem.id : id, 1)
   }
 
   dec (id) {
-    this.addToQuantity(id, -1)
+    if (id?.unmergedGuestItem) {
+      this.changeUnmergedGuestQuantity(id.id, -1)
+      return
+    }
+    this.addToQuantity(id?.BasketItem ? id.BasketItem.id : id, -1)
+  }
+
+  private changeUnmergedGuestQuantity (productId: number, value: number) {
+    const existingGuestItem = this.basketService.getGuestBasketItems().find(item => item.ProductId === productId)
+    if (existingGuestItem == null) {
+      return
+    }
+    this.basketService.updateGuestBasketItemQuantity(productId, existingGuestItem.quantity + value)
+    this.load()
+    this.basketService.updateNumberOfCartItems()
   }
 
   addToQuantity (id, value) {
