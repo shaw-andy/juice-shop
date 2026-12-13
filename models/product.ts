@@ -30,6 +30,13 @@ InferCreationAttributes<Product>
   declare BasketItem?: CreationOptional<BasketItemModel> // Note this is optional since it's only populated when explicitly requested in code
 }
 
+function isNonNegativeAmount (value: unknown) {
+  const amount = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
+    throw new Error('Price must be a non-negative number.')
+  }
+}
+
 const ProductModelInit = (sequelize: Sequelize) => {
   Product.init(
     {
@@ -52,14 +59,29 @@ const ProductModelInit = (sequelize: Sequelize) => {
           this.setDataValue('description', description)
         }
       },
-      price: DataTypes.DECIMAL,
-      deluxePrice: DataTypes.DECIMAL,
+      price: {
+        type: DataTypes.DECIMAL,
+        allowNull: false,
+        validate: { isNonNegativeAmount }
+      },
+      deluxePrice: {
+        type: DataTypes.DECIMAL,
+        allowNull: false,
+        validate: { isNonNegativeAmount }
+      },
       image: DataTypes.STRING
     },
     {
       tableName: 'Products',
       sequelize,
-      paranoid: true
+      paranoid: true,
+      hooks: {
+        beforeValidate: (product: Product) => {
+          if (product.isNewRecord && product.deluxePrice == null) {
+            product.deluxePrice = product.price
+          }
+        }
+      }
     }
   )
 }

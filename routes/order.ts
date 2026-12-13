@@ -7,7 +7,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from 'config'
 import { type Request, type Response, type NextFunction } from 'express'
-
 import { challenges, products } from '../data/datacache'
 import * as challengeUtils from '../lib/challengeUtils'
 import { BasketItemModel } from '../models/basketitem'
@@ -15,7 +14,7 @@ import { DeliveryModel } from '../models/delivery'
 import { QuantityModel } from '../models/quantity'
 import { ProductModel } from '../models/product'
 import { BasketModel } from '../models/basket'
-import { WalletModel } from '../models/wallet'
+import { WalletModel, debitWallet } from '../models/wallet'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
 import * as db from '../data/mongodb'
@@ -35,6 +34,25 @@ export function placeOrder () {
     BasketModel.findOne({ where: { id }, include: [{ model: ProductModel, paranoid: false, as: 'Products' }] })
       .then(async (basket: BasketModel | null) => {
         if (basket != null) {
+          const deluxe = security.isDeluxe(req)
+          let orderTotal = 0
+          let hasInvalidItem = false
+          for (const { BasketItem, price, deluxePrice } of basket.Products ?? []) {
+            if (BasketItem != null) {
+              const itemPrice = Number(deluxe ? deluxePrice : price)
+              const quantity = Number(BasketItem.quantity)
+              orderTotal += itemPrice * quantity
+              if (!Number.isFinite(itemPrice) || itemPrice < 0 || !Number.isInteger(quantity) || quantity <= 0) {
+                hasInvalidItem = true
+              }
+            }
+          }
+          if (hasInvalidItem) {
+            challengeUtils.solveIf(challenges.negativeOrderChallenge, () => { return orderTotal < 0 })
+            next(new Error('Basket contains an item with an invalid price or quantity.'))
+            return
+          }
+
           const customer = security.authenticatedUsers.from(req)
           const email = customer ? customer.data ? customer.data.email : '' : ''
           const orderId = security.hash(email).slice(0, 4) + '-' + utils.randomHexString(16)
@@ -84,12 +102,7 @@ export function placeOrder () {
                 next(error)
                 return
               }
-              let itemPrice: number
-              if (security.isDeluxe(req)) {
-                itemPrice = deluxePrice
-              } else {
-                itemPrice = price
-              }
+              const itemPrice = Number(deluxe ? deluxePrice : price)
               const itemTotal = itemPrice * BasketItem.quantity
               const itemBonus = Math.round(itemPrice / 10) * BasketItem.quantity
               const product = {
@@ -129,7 +142,7 @@ export function placeOrder () {
               deliveryMethod.eta = deliveryMethodFromModel.eta
             }
           }
-          const deliveryAmount = security.isDeluxe(req) ? deliveryMethod.deluxePrice : deliveryMethod.price
+          const deliveryAmount = deluxe ? deliveryMethod.deluxePrice : deliveryMethod.price
           totalPrice += deliveryAmount
           doc.text(`${req.__('Delivery Price')}: ${deliveryAmount.toFixed(2)}¤`)
           doc.moveDown()
@@ -143,12 +156,15 @@ export function placeOrder () {
 
           challengeUtils.solveIf(challenges.negativeOrderChallenge, () => { return totalPrice < 0 })
 
+          if (!Number.isFinite(totalPrice) || totalPrice < 0 || !Number.isFinite(totalPoints) || totalPoints < 0) {
+            next(new Error('Order total must not be negative.'))
+            return
+          }
+
           if (req.body.UserId) {
             if (req.body.orderDetails && req.body.orderDetails.paymentId === 'wallet') {
-              const wallet = await WalletModel.findOne({ where: { UserId: req.body.UserId } })
-              if ((wallet != null) && wallet.balance >= totalPrice) {
-                await WalletModel.decrement({ balance: totalPrice }, { where: { UserId: req.body.UserId } })
-              } else {
+              const debited = await debitWallet(req.body.UserId, totalPrice)
+              if (!debited) {
                 next(new Error('Insufficient wallet balance.'))
                 return
               }

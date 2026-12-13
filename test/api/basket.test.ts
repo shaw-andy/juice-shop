@@ -140,16 +140,19 @@ void describe('/rest/basket/:id/checkout', () => {
     assert.ok(res.text.includes('Error: Basket with id=42 does not exist.'))
   })
 
-  void it('POST placing an order for a basket with a negative total cost is possible', async () => {
+  void it('POST placing an order for a basket with a negative total cost is refused', async () => {
     const itemRes = await request(app)
       .post('/api/BasketItems')
       .set(authHeader)
       .send({ BasketId: 2, ProductId: 10, quantity: -100 })
     assert.equal(itemRes.status, 200)
 
-    const res = await request(app).post('/rest/basket/3/checkout').set(authHeader)
-    assert.equal(res.status, 200)
-    assert.ok(res.body.orderConfirmation !== undefined)
+    const res = await request(app).post('/rest/basket/2/checkout').set(authHeader)
+    assert.equal(res.status, 500)
+    assert.ok(res.text.includes('invalid price or quantity'))
+
+    const deleteRes = await request(app).delete('/api/BasketItems/' + itemRes.body.data.id).set(authHeader)
+    assert.equal(deleteRes.status, 200)
   })
 
   void it('POST placing an order for a basket with 99% discount is possible', async () => {
@@ -177,11 +180,11 @@ void describe('/rest/basket/:id/checkout', () => {
       assert.match(res.text, /Quantity error/)
     })
 
-    void it('should return 500 if WalletModel.findOne fails during checkout', async (t) => {
+    void it('should return 500 if the wallet debit fails during checkout', async (t) => {
       const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
       const adminAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
       await request(app).post('/api/BasketItems').set(adminAuthHeader).send({ BasketId: 1, ProductId: 1, quantity: 1 })
-      t.mock.method(WalletModel, 'findOne', () => { throw new Error('Wallet error') })
+      t.mock.method(WalletModel, 'update', () => { throw new Error('Wallet error') })
 
       const res = await request(app).post('/rest/basket/1/checkout').set(adminAuthHeader).send({ orderDetails: { paymentId: 'wallet' }, UserId: 1 })
       assert.equal(res.status, 500)
