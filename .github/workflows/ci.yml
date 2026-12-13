@@ -169,6 +169,8 @@ jobs:
     needs: [frontend-test, server-test, api-test]
     runs-on: ubuntu-latest
     if: github.repository == 'juice-shop/juice-shop' && github.event_name == 'push'
+    permissions:
+      contents: read
     steps:
       - name: "Check out Git repository"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
@@ -185,9 +187,10 @@ jobs:
         with:
           name: api-test-lcov
       - name: "Publish coverage to Coveralls"
-        uses: coverallsapp/github-action@v2
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 #v2.3.8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          coverage-reporter-version: v0.6.22
           files: frontend-lcov.info server-lcov.info api-lcov.info
   custom-config-test:
     runs-on: ubuntu-latest
