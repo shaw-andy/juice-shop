@@ -22,7 +22,7 @@ async function loginAsNewUser (email: string) {
   return { bid, header: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' } }
 }
 
-async function basketItemsOfProduct (header: { Authorization: string }, bid: number, productId: number) {
+async function basketItemsOfProduct (header: { Authorization: string }, bid: number, productId: number): Promise<Array<{ id: number, quantity: number }>> {
   const res = await request(app).get(`/rest/basket/${bid}`).set(header)
   assert.equal(res.status, 200)
   return res.body.data.Products.filter((product: { id: number }) => product.id === productId).map((product: { BasketItem: { id: number, quantity: number } }) => product.BasketItem)
