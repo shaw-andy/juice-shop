@@ -12,6 +12,7 @@ import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
 import { type Product } from '../../data/types'
 import * as security from '../../lib/insecurity'
+import { reviewsCollection } from '../../data/mongodb'
 
 let app: Express
 
@@ -51,12 +52,54 @@ void describe('/rest/products/:id/reviews', () => {
   void it('PUT single product review can be created', async () => {
     const res = await request(app)
       .put('/rest/products/1/reviews')
+      .set(authHeader)
       .send({
         message: 'Lorem Ipsum',
         author: 'Anonymous'
       })
     assert.equal(res.status, 201)
     assert.ok(res.headers['content-type']?.includes('application/json'))
+  })
+
+  void it('PUT product review creation needs an authenticated user', async () => {
+    const res = await request(app)
+      .put('/rest/products/1/reviews')
+      .send({
+        message: 'Lorem Ipsum',
+        author: 'Anonymous'
+      })
+    assert.equal(res.status, 401)
+  })
+
+  void it('PUT product review with an over-long message is rejected', async () => {
+    const res = await request(app)
+      .put('/rest/products/1/reviews')
+      .set(authHeader)
+      .send({
+        message: 'x'.repeat(161),
+        author: 'Anonymous'
+      })
+    assert.equal(res.status, 400)
+  })
+
+  void it('PUT product review for a non-existing product is rejected', async () => {
+    const res = await request(app)
+      .put('/rest/products/999999/reviews')
+      .set(authHeader)
+      .send({
+        message: 'Lorem Ipsum',
+        author: 'Anonymous'
+      })
+    assert.equal(res.status, 404)
+
+    const nonNumeric = await request(app)
+      .put('/rest/products/abc/reviews')
+      .set(authHeader)
+      .send({
+        message: 'Lorem Ipsum',
+        author: 'Anonymous'
+      })
+    assert.equal(nonNumeric.status, 404)
   })
 })
 
@@ -83,6 +126,19 @@ void describe('/rest/products/reviews', () => {
     assert.equal(typeof res.body.modified, 'number')
     assert.ok(Array.isArray(res.body.original))
     assert.ok(Array.isArray(res.body.updated))
+  })
+
+  void it('PATCH product review with an over-long message is rejected', async () => {
+    const res = await request(app)
+      .patch('/rest/products/reviews')
+      .set(authHeader)
+      .send({
+        id: reviewId,
+        message: 'x'.repeat(161)
+      })
+    assert.equal(res.status, 400)
+    const stored = await reviewsCollection.findOne({ _id: reviewId })
+    assert.ok(stored.message.length <= 160)
   })
 
   void it('PATCH single product review editing need an authenticated user', async () => {
