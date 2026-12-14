@@ -74,10 +74,12 @@ export class ChatConversationComponent implements OnInit {
       this.scrollToBottom()
     }
 
-    const initialMessage = this.route.snapshot.queryParams['initialMessage']
-    if (initialMessage) {
+    const initialMessage: unknown = this.route.snapshot.queryParams['initialMessage']
+    if (initialMessage !== undefined) {
       void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true })
-      void this.sendMessage(initialMessage)
+      if (typeof initialMessage === 'string') {
+        void this.sendMessage(initialMessage)
+      }
     }
   }
 
@@ -112,7 +114,7 @@ export class ChatConversationComponent implements OnInit {
   }
 
   async sendMessage (content: string) {
-    if (!content || this.isLoading()) return
+    if (typeof content !== 'string' || !content || this.isLoading()) return
 
     this.messages.update(prev => [...prev, { role: 'user', content }])
     this.messageInput.set('')

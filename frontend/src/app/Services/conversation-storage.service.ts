@@ -8,6 +8,15 @@ import { type StoredConversation } from '../chatbot/chat.model'
 
 const STORAGE_KEY = 'juiceshop_chat_conversations'
 
+function isValidConversation (value: unknown): value is StoredConversation {
+  if (typeof value !== 'object' || value === null) return false
+  const conversation = value as Partial<StoredConversation>
+  return typeof conversation.id === 'string' &&
+    typeof conversation.title === 'string' &&
+    Array.isArray(conversation.messages) &&
+    conversation.messages.every(m => typeof m === 'object' && m !== null && typeof m.content === 'string')
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -25,7 +34,14 @@ export class ConversationStorageService {
   getAll (): StoredConversation[] {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return []
-    const conversations: StoredConversation[] = JSON.parse(raw)
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return []
+    }
+    if (!Array.isArray(parsed)) return []
+    const conversations = parsed.filter(isValidConversation)
     return conversations.sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
@@ -34,6 +50,7 @@ export class ConversationStorageService {
   }
 
   save (conversation: StoredConversation): void {
+    if (!isValidConversation(conversation)) return
     const all = this.getAll()
     const index = all.findIndex(c => c.id === conversation.id)
     if (index >= 0) {
