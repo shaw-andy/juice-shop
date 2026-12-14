@@ -11,6 +11,7 @@ import config from 'config'
 import path from 'node:path'
 import http from 'node:http'
 import fs from 'node:fs'
+import zlib from 'node:zlib'
 import { type AddressInfo } from 'node:net'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
@@ -149,6 +150,46 @@ void describe('/profile/image/url', () => {
   })
 })
 
+const MAX_PROFILE_IMAGE_BYTES = 200000
+const OVERSIZED_BYTES = 4 * 1024 * 1024
+const bytesServed = new Map<string, number>()
+
+// Paced so the mock server's own socket buffers cannot absorb the whole body before the shop reacts
+function servePaced (url: string, res: http.ServerResponse, headers: Record<string, string>) {
+  const chunk = Buffer.alloc(64 * 1024, 0x61)
+  let sent = 0
+  bytesServed.set(url, 0)
+  res.writeHead(200, headers)
+  const timer = setInterval(() => {
+    if (res.destroyed || sent >= OVERSIZED_BYTES) {
+      clearInterval(timer)
+      if (!res.destroyed) res.end()
+      return
+    }
+    res.write(chunk)
+    sent += chunk.length
+    bytesServed.set(url, sent)
+  }, 2)
+  res.on('close', () => { clearInterval(timer) })
+}
+
+function uploadPath (userId: number, ext: string) {
+  return `frontend/dist/frontend/assets/public/images/uploads/${userId}.${ext}`
+}
+
+async function largestFileWhile (file: string, action: () => Promise<unknown>) {
+  let peak = 0
+  const sample = () => { try { peak = Math.max(peak, fs.statSync(file).size) } catch {} }
+  const timer = setInterval(sample, 2)
+  try {
+    await action()
+  } finally {
+    clearInterval(timer)
+    sample()
+  }
+  return peak
+}
+
 void describe('/profile/image/url (with local mock server)', () => {
   let mockServer: http.Server
   let mockPort: number
@@ -164,9 +205,20 @@ void describe('/profile/image/url (with local mock server)', () => {
     userId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).data.id
 
     const imageBuffer = fs.readFileSync(path.resolve(__dirname, '../files/validProfileImage.jpg'))
+    const gzipBomb = zlib.gzipSync(Buffer.alloc(OVERSIZED_BYTES))
 
     mockServer = http.createServer((req, res) => {
-      if (req.url?.includes('non-ok')) {
+      if (req.url?.includes('oversized-declared')) {
+        servePaced(req.url, res, { 'Content-Type': 'image/jpeg', 'Content-Length': String(OVERSIZED_BYTES) })
+      } else if (req.url?.includes('oversized-chunked')) {
+        servePaced(req.url, res, { 'Content-Type': 'image/jpeg' })
+      } else if (req.url?.includes('gzip-bomb')) {
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Encoding': 'gzip', 'Content-Length': String(gzipBomb.length) })
+        res.end(gzipBomb)
+      } else if (req.url?.includes('not-an-image')) {
+        res.writeHead(200, { 'Content-Type': 'text/html' })
+        res.end('<html></html>')
+      } else if (req.url?.includes('non-ok')) {
         res.statusCode = 404
         res.end()
       } else if (req.url?.includes('no-body')) {
@@ -243,5 +295,56 @@ void describe('/profile/image/url (with local mock server)', () => {
       fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.jpg`),
       `Expected file frontend/dist/frontend/assets/public/images/uploads/${userId}.jpg to exist`
     )
+  })
+
+  for (const { name, path: urlPath, ext } of [
+    { name: 'declares an oversized Content-Length', path: '/oversized-declared.jpeg', ext: 'jpeg' },
+    { name: 'streams an oversized body without Content-Length', path: '/oversized-chunked.gif', ext: 'gif' }
+  ]) {
+    void it(`POST with an image URL that ${name} stops downloading and stores nothing`, async () => {
+      const file = uploadPath(userId, ext)
+      fs.rmSync(file, { force: true })
+      const peak = await largestFileWhile(file, async () => {
+        const res = await request(app)
+          .post('/profile/image/url')
+          .set('Cookie', `token=${token}`)
+          .field('imageUrl', `http://localhost:${mockPort}${urlPath}`)
+          .redirects(0)
+        assert.equal(res.status, 302)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      assert.ok(peak <= MAX_PROFILE_IMAGE_BYTES, `peaked at ${peak} bytes on disk`)
+      assert.equal(fs.existsSync(file), false)
+      const served = bytesServed.get(urlPath) ?? 0
+      assert.ok(served < OVERSIZED_BYTES / 4, `mock server sent ${served} bytes before the download was aborted`)
+    })
+  }
+
+  void it('POST with a gzip-encoded image that inflates past the size limit stores nothing', async () => {
+    const file = uploadPath(userId, 'svg')
+    fs.rmSync(file, { force: true })
+    const peak = await largestFileWhile(file, async () => {
+      await request(app)
+        .post('/profile/image/url')
+        .set('Cookie', `token=${token}`)
+        .field('imageUrl', `http://localhost:${mockPort}/gzip-bomb.svg`)
+        .redirects(0)
+    })
+
+    assert.ok(peak <= MAX_PROFILE_IMAGE_BYTES, `peaked at ${peak} bytes on disk`)
+    assert.equal(fs.existsSync(file), false)
+  })
+
+  void it('POST with a URL that does not return an image content type stores nothing', async () => {
+    const file = uploadPath(userId, 'gif')
+    fs.rmSync(file, { force: true })
+    await request(app)
+      .post('/profile/image/url')
+      .set('Cookie', `token=${token}`)
+      .field('imageUrl', `http://localhost:${mockPort}/not-an-image.gif`)
+      .redirects(0)
+
+    assert.equal(fs.existsSync(file), false)
   })
 })
