@@ -9,7 +9,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing'
 import { type ComponentFixture, TestBed } from '@angular/core/testing'
 import { SearchResultComponent } from './search-result.component'
 import { ProductService } from '../Services/product.service'
-import { ActivatedRoute, provideRouter } from '@angular/router'
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router'
 import { MatGridListModule } from '@angular/material/grid-list'
 import { MatCardModule } from '@angular/material/card'
 import { MatSnackBar } from '@angular/material/snack-bar'
@@ -45,9 +45,14 @@ class MockSocket {
 }
 
 class MockActivatedRoute {
-    snapshot = { queryParams: { q: '' } }
+    snapshot = {
+        queryParams: { q: '' as string | string[] },
+        get queryParamMap () {
+            return convertToParamMap(this.queryParams)
+        }
+    }
 
-    setQueryParameter(arg: string) {
+    setQueryParameter(arg: string | string[]) {
         this.snapshot.queryParams.q = arg
     }
 }
@@ -213,6 +218,12 @@ describe('SearchResultComponent', () => {
         activatedRoute.setQueryParameter('  Product Search   ')
         component.filterTable()
         expect(component.dataSource.filter).toEqual('product search')
+    })
+
+    it('should filter by the first value when the search query parameter is repeated', () => {
+        activatedRoute.setQueryParameter(['  Apple ', 'Juice'])
+        expect(() => { component.filterTable() }).not.toThrow()
+        expect(component.dataSource.filter).toEqual('apple')
     })
 
     it('should pass the search query as trusted HTML', () => {

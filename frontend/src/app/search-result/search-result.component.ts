@@ -134,7 +134,7 @@ export class SearchResultComponent implements OnDestroy, AfterViewInit {
 
   // vuln-code-snippet start localXssChallenge xssBonusChallenge
   filterTable () {
-    let queryParam: string = this.route.snapshot.queryParams.q
+    let queryParam: string = this.route.snapshot.queryParamMap.get('q')
     if (queryParam) {
       queryParam = queryParam.trim()
       this.ngZone.runOutsideAngular(() => { // vuln-code-snippet hide-start
