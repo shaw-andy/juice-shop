@@ -7,11 +7,12 @@ on:
 jobs:
   UpdateNewsOnWebsite:
     runs-on: ubuntu-latest
+    environment: website-publishing
     steps:
     - name: Check out Git repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
       with:
-        token: ${{ secrets.BOT_TOKEN }}
+        token: ${{ secrets.WEBSITE_PUBLISHING_BOT_TOKEN }}
         repository: OWASP/www-project-juice-shop
         branch: master
     - name: Update tab_news.md
