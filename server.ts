@@ -473,6 +473,11 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   app.get('/api/Deliverys/:id', utils.asyncHandler(delivery.getDeliveryMethod()))
   // vuln-code-snippet end changeProductChallenge
 
+  /* Users: Only administrators may list accounts, customers may only read their own record */
+  app.get('/api/Users', security.isAdmin())
+  app.get('/api/Users/:id', security.isAdminOrSelf())
+  app.use('/rest/user/authentication-details', security.isAdmin())
+
   /* Verify the 2FA Token */
   app.post('/rest/2fa/verify',
     rateLimit({ windowMs: 5 * 60 * 1000, max: 100, validate: false }),
