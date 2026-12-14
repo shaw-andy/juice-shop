@@ -20,7 +20,7 @@ on:
 env:
   NODE_DEFAULT_VERSION: 24
   NODE_OPTIONS: "--max_old_space_size=4096"
-  CYCLONEDX_NPM_VERSION: '^2.0.0||^3.0.0||^4.0.0'   # keep in sync with package.json
+  CYCLONEDX_NPM_VERSION: '4.2.1'   # exact version only; keep in sync with package.json, release.yml and Dockerfile
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -280,7 +280,7 @@ jobs:
       - name: "Install CLI tools"
         run: |
           npm install -g typescript@${{ env.TYPESCRIPT_VERSION }}
-          npm install -g @cyclonedx/cyclonedx-npm@$CYCLONEDX_NPM_VERSION
+          npm install -g --ignore-scripts "@cyclonedx/cyclonedx-npm@${CYCLONEDX_NPM_VERSION}"
           npm install -g archiver
       - name: "Set packaging options"
         run: |
