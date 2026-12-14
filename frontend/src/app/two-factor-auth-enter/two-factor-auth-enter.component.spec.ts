@@ -115,6 +115,14 @@ describe('TwoFactorAuthEnterComponent', () => {
         expect(localStorage.getItem('token')).toBe('TOKEN')
     })
 
+    it('should remove the two-factor interim token after a successful check', () => {
+        localStorage.setItem('totp_tmp_token', 'placeholder-interim-token')
+        twoFactorAuthService.verify.mockReturnValue(of({ token: 'placeholder-session', bid: 1 }))
+        component.verify()
+
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
+    })
+
     it('should store basket ID in session storage', () => {
         twoFactorAuthService.verify.mockReturnValue(of({ bid: 42 }))
         component.verify()

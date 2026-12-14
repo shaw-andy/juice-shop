@@ -171,8 +171,10 @@ describe('ServerStartedNotificationComponent', () => {
     })
 
     it('should remove the continue code cookie when clearing the progress', () => {
+        localStorage.setItem('totp_tmp_token', 'placeholder-interim-token')
         component.clearProgress()
         expect(cookieService.get('continueCode')).toBeUndefined()
         expect(component.hackingProgress.cleared).toBe(true)
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
     })
 })
