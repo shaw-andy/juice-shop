@@ -305,6 +305,54 @@ void describe('insecurity', () => {
       assert.equal(statusSet, 403)
     })
 
+    void it('isAdmin should allow next() for admin role', () => {
+      const token = security.authorize({ data: { id: 1, role: 'admin' } })
+      const req = { headers: { authorization: `Bearer ${token}` } } as any
+      let nextCalled = false
+      security.isAdmin()(req, {} as any, () => { nextCalled = true })
+      assert.ok(nextCalled)
+    })
+
+    void it('isAdmin should return 403 for other roles', () => {
+      for (const role of ['customer', 'deluxe', 'accounting']) {
+        const token = security.authorize({ data: { id: 2, role } })
+        const req = { headers: { authorization: `Bearer ${token}` } } as any
+        let statusSet = 0
+        let nextCalled = false
+        const res = {
+          status: (s: number) => { statusSet = s; return res },
+          json: () => {}
+        } as any
+        security.isAdmin()(req, res, () => { nextCalled = true })
+        assert.equal(statusSet, 403)
+        assert.equal(nextCalled, false)
+      }
+    })
+
+    void it('isAdminOrSelf should allow next() for the own record or an admin', () => {
+      const customerToken = security.authorize({ data: { id: 7, role: 'customer' } })
+      const adminToken = security.authorize({ data: { id: 1, role: 'admin' } })
+      let calls = 0
+      security.isAdminOrSelf()({ headers: { authorization: `Bearer ${customerToken}` }, params: { id: '7' } } as any, {} as any, () => { calls++ })
+      security.isAdminOrSelf()({ headers: { authorization: `Bearer ${adminToken}` }, params: { id: '7' } } as any, {} as any, () => { calls++ })
+      assert.equal(calls, 2)
+    })
+
+    void it('isAdminOrSelf should return 403 for another user\'s record', () => {
+      const token = security.authorize({ data: { id: 7, role: 'customer' } })
+      for (const id of ['1', '07', '7 OR 1=1']) {
+        let statusSet = 0
+        let nextCalled = false
+        const res = {
+          status: (s: number) => { statusSet = s; return res },
+          json: () => {}
+        } as any
+        security.isAdminOrSelf()({ headers: { authorization: `Bearer ${token}` }, params: { id } } as any, res, () => { nextCalled = true })
+        assert.equal(statusSet, 403)
+        assert.equal(nextCalled, false)
+      }
+    })
+
     void it('appendUserId should append user id to req.body', () => {
       const token = '33333'
       const user = { data: { id: 3 } } as any
