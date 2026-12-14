@@ -49,7 +49,28 @@ export const cutOffPoisonNullByte = (str: string) => {
   return str
 }
 
-export const isAuthorized = () => expressJwt(({ secret: publicKey }) as any)
+// Interim second-factor and 2FA setup tokens are signed with the same key but must never act as a session
+const isPurposeBoundToken = (payload: any) => payload === null || typeof payload !== 'object' || payload.type !== undefined
+
+export const isAuthorized = () => {
+  const checkSignature = expressJwt(({ secret: publicKey }) as any)
+  return (req: Request, res: Response, next: NextFunction) => {
+    (req as any).user = undefined
+    checkSignature(req, res, (err?: unknown) => {
+      if (err) {
+        next(err); return
+      }
+      const payload = (req as any).user
+      if (payload === undefined && req.method === 'OPTIONS') {
+        next(); return
+      }
+      if (isPurposeBoundToken(payload)) {
+        res.status(401).json({ status: 'error', message: 'Invalid token type' }); return
+      }
+      next()
+    })
+  }
+}
 export const denyAll = () => expressJwt({ secret: '' + Math.random() } as any)
 export const authorize = (user = {}) => jwt.sign(user, privateKey, { expiresIn: '6h', algorithm: 'RS256' })
 export const verify = (token: string) => token ? (jws.verify as ((token: string, secret: string) => boolean))(token, publicKey) : false
