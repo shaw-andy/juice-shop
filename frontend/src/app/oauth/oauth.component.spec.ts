@@ -79,10 +79,12 @@ describe('OAuthComponent', () => {
 
     it('removes authentication token and basket id on failed OAuth login attempt', () => {
         vi.spyOn(console, 'log').mockImplementation(() => {})
+        localStorage.setItem('totp_tmp_token', 'placeholder-interim-token')
         userService.oauthLogin.mockReturnValue(throwError({ error: 'Error' }))
         component.ngOnInit()
         expect(localStorage.getItem('token')).toBeNull()
         expect(sessionStorage.getItem('bid')).toBeNull()
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
     })
 
     it('will create regular user account with base64 encoded reversed email as password', () => {
