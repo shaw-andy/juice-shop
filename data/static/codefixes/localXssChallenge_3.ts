@@ -1,5 +1,5 @@
 filterTable () {
-    let queryParam: string = this.route.snapshot.queryParams.q
+    let queryParam: string = this.route.snapshot.queryParamMap.get('q')
     if (queryParam) {
       queryParam = queryParam.trim()
       this.dataSource.filter = queryParam.toLowerCase()
