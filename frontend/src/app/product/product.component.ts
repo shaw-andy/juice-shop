@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* eslint-disable @typescript-eslint/prefer-for-of */
 import { Component, inject, input, ChangeDetectionStrategy } from '@angular/core'
 import { BasketService } from '../Services/basket.service'
 import { ProductService } from '../Services/product.service'
@@ -69,114 +68,47 @@ export class ProductComponent {
       return
     }
 
-    this.basketService.find(Number(sessionStorage.getItem('bid'))).subscribe({
-      next: (basket) => {
-        const productsInBasket: any = basket.Products
-        let found = false
-        for (let i = 0; i < productsInBasket.length; i++) {
-          if (productsInBasket[i].id === id) {
-            found = true
-            this.basketService
-              .get(productsInBasket[i].BasketItem.id)
-              .subscribe({
-                next: (existingBasketItem) => {
-                  const newQuantity = existingBasketItem.quantity + 1
-                  this.basketService
-                    .put(existingBasketItem.id, { quantity: newQuantity })
-                    .subscribe({
-                      next: (updatedBasketItem) => {
-                        this.productService
-                          .get(updatedBasketItem.ProductId)
-                          .subscribe({
-                            next: (product) => {
-                              this.translateService
-                                .get('BASKET_ADD_SAME_PRODUCT', {
-                                  product: product.name
-                                })
-                                .subscribe({
-                                  next: (basketAddSameProduct) => {
-                                    this.snackBarHelperService.open(
-                                      basketAddSameProduct,
-                                      'confirmBar'
-                                    )
-                                    this.basketService.updateNumberOfCartItems()
-                                  },
-                                  error: (translationId) => {
-                                    this.snackBarHelperService.open(
-                                      translationId,
-                                      'confirmBar'
-                                    )
-                                    this.basketService.updateNumberOfCartItems()
-                                  }
-                                })
-                            },
-                            error: (err) => {
-                              console.log(err)
-                            }
-                          })
-                      },
-                      error: (err) => {
-                        this.snackBarHelperService.open(
-                          err.error?.error,
-                          'errorBar'
-                        )
-                        console.log(err)
-                      }
-                    })
-                },
-                error: (err) => {
-                  console.log(err)
-                }
-              })
-            break
-          }
-        }
-        if (!found) {
-          this.basketService
-            .save({
-              ProductId: id,
-              BasketId: sessionStorage.getItem('bid'),
-              quantity: 1
-            })
-            .subscribe({
-              next: (newBasketItem) => {
-                this.productService.get(newBasketItem.ProductId).subscribe({
-                  next: (product) => {
-                    this.translateService
-                      .get('BASKET_ADD_PRODUCT', { product: product.name })
-                      .subscribe({
-                        next: (basketAddProduct) => {
-                          this.snackBarHelperService.open(
-                            basketAddProduct,
-                            'confirmBar'
-                          )
-                          this.basketService.updateNumberOfCartItems()
-                        },
-                        error: (translationId) => {
-                          this.snackBarHelperService.open(
-                            translationId,
-                            'confirmBar'
-                          )
-                          this.basketService.updateNumberOfCartItems()
-                        }
-                      })
+    // The server adds to the quantity of an existing basket item, so concurrent clicks cannot overwrite each other
+    this.basketService
+      .save({
+        ProductId: id,
+        BasketId: sessionStorage.getItem('bid'),
+        quantity: 1
+      })
+      .subscribe({
+        next: (basketItem) => {
+          const messageKey = basketItem.quantity > 1 ? 'BASKET_ADD_SAME_PRODUCT' : 'BASKET_ADD_PRODUCT'
+          this.productService.get(basketItem.ProductId).subscribe({
+            next: (product) => {
+              this.translateService
+                .get(messageKey, { product: product.name })
+                .subscribe({
+                  next: (basketAddProduct) => {
+                    this.snackBarHelperService.open(
+                      basketAddProduct,
+                      'confirmBar'
+                    )
+                    this.basketService.updateNumberOfCartItems()
                   },
-                  error: (err) => {
-                    console.log(err)
+                  error: (translationId) => {
+                    this.snackBarHelperService.open(
+                      translationId,
+                      'confirmBar'
+                    )
+                    this.basketService.updateNumberOfCartItems()
                   }
                 })
-              },
-              error: (err) => {
-                this.snackBarHelperService.open(err.error?.error, 'errorBar')
-                console.log(err)
-              }
-            })
+            },
+            error: (err) => {
+              console.log(err)
+            }
+          })
+        },
+        error: (err) => {
+          this.snackBarHelperService.open(err.error?.error, 'errorBar')
+          console.log(err)
         }
-      },
-      error: (err) => {
-        console.log(err)
-      }
-    })
+      })
   }
 
   showDetail(product: Product) {

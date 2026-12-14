@@ -56,7 +56,7 @@ describe('ProductComponent', () => {
         basketService.find.mockReturnValue(of({ Products: [] } as any))
         basketService.get.mockReturnValue(of({ id: 1, quantity: 1 } as any))
         basketService.put.mockReturnValue(of({ ProductId: 1 } as any))
-        basketService.save.mockReturnValue(of({ ProductId: 1 } as any))
+        basketService.save.mockReturnValue(of({ ProductId: 1, quantity: 1 } as any))
         snackBarHelper = {
             open: vi.fn().mockName("SnackBarHelperService.open")
         }
@@ -96,141 +96,82 @@ describe('ProductComponent', () => {
     })
 
     it('should add new product to basket', () => {
-        basketService.find.mockReturnValue(of({ Products: [] }))
-        productService.search.mockReturnValue(of([]))
-        basketService.save.mockReturnValue(of({ ProductId: 1 }))
+        basketService.save.mockReturnValue(of({ ProductId: 1, quantity: 1 }))
         productService.get.mockReturnValue(of({ name: 'Cherry Juice' }))
         sessionStorage.setItem('bid', '4711')
         component.addToBasket(1)
-        expect(basketService.find).toHaveBeenCalled()
-        expect(basketService.save).toHaveBeenCalled()
-        expect(productService.get).toHaveBeenCalled()
+        expect(basketService.save).toHaveBeenCalledWith({ ProductId: 1, BasketId: '4711', quantity: 1 })
+        expect(productService.get).toHaveBeenCalledWith(1)
         expect(translateServiceGetSpy).toHaveBeenCalledWith('BASKET_ADD_PRODUCT', { product: 'Cherry Juice' })
+        expect(basketService.updateNumberOfCartItems).toHaveBeenCalled()
     })
 
     it('should translate BASKET_ADD_PRODUCT message', () => {
-        basketService.find.mockReturnValue(of({ Products: [] }))
-        productService.search.mockReturnValue(of([]))
-        basketService.save.mockReturnValue(of({ ProductId: 1 }))
+        basketService.save.mockReturnValue(of({ ProductId: 1, quantity: 1 }))
         productService.get.mockReturnValue(of({ name: 'Cherry Juice' }))
         translateServiceGetSpy.mockReturnValue(of('Translation of BASKET_ADD_PRODUCT'))
         sessionStorage.setItem('bid', '4711')
         component.addToBasket(1)
-        expect(basketService.find).toHaveBeenCalled()
-        expect(basketService.save).toHaveBeenCalled()
-        expect(productService.get).toHaveBeenCalled()
-        expect(snackBarHelper.open).toHaveBeenCalled()
+        expect(snackBarHelper.open).toHaveBeenCalledWith('Translation of BASKET_ADD_PRODUCT', 'confirmBar')
     })
 
-    it('should add similar product to basket', () => {
-        basketService.find.mockReturnValue(of({ Products: [{ id: 1 }, { id: 2, name: 'Tomato Juice', BasketItem: { id: 42 } }] }))
-        basketService.get.mockReturnValue(of({ id: 42, quantity: 5 }))
-        basketService.put.mockReturnValue(of({ ProductId: 2 }))
+    it('should add same product to basket again via POST instead of overwriting the quantity via PUT', () => {
+        basketService.save.mockReturnValue(of({ id: 42, ProductId: 2, quantity: 6 }))
         productService.get.mockReturnValue(of({ name: 'Tomato Juice' }))
-        translateServiceGetSpy.mockReturnValue(of(undefined))
         sessionStorage.setItem('bid', '4711')
         component.addToBasket(2)
-        expect(basketService.find).toHaveBeenCalled()
-        expect(basketService.get).toHaveBeenCalled()
-        expect(basketService.put).toHaveBeenCalled()
-        expect(productService.get).toHaveBeenCalled()
+        expect(basketService.save).toHaveBeenCalledWith({ ProductId: 2, BasketId: '4711', quantity: 1 })
+        expect(basketService.find).not.toHaveBeenCalled()
+        expect(basketService.get).not.toHaveBeenCalled()
+        expect(basketService.put).not.toHaveBeenCalled()
         expect(translateServiceGetSpy).toHaveBeenCalledWith('BASKET_ADD_SAME_PRODUCT', { product: 'Tomato Juice' })
+        expect(basketService.updateNumberOfCartItems).toHaveBeenCalled()
     })
 
     it('should translate BASKET_ADD_SAME_PRODUCT message', () => {
-        basketService.find.mockReturnValue(of({ Products: [{ id: 1 }, { id: 2, name: 'Tomato Juice', BasketItem: { id: 42 } }] }))
-        basketService.get.mockReturnValue(of({ id: 42, quantity: 5 }))
-        basketService.put.mockReturnValue(of({ ProductId: 2 }))
+        basketService.save.mockReturnValue(of({ id: 42, ProductId: 2, quantity: 6 }))
         productService.get.mockReturnValue(of({ name: 'Tomato Juice' }))
         translateServiceGetSpy.mockReturnValue(of('Translation of BASKET_ADD_SAME_PRODUCT'))
         sessionStorage.setItem('bid', '4711')
         component.addToBasket(2)
-        expect(basketService.find).toHaveBeenCalled()
-        expect(basketService.get).toHaveBeenCalled()
-        expect(basketService.put).toHaveBeenCalled()
-        expect(productService.get).toHaveBeenCalled()
+        expect(snackBarHelper.open).toHaveBeenCalledWith('Translation of BASKET_ADD_SAME_PRODUCT', 'confirmBar')
     })
 
-    it('should not add anything to basket on error retrieving basket', () => {
-        vi.spyOn(console, 'log').mockImplementation(() => {})
-        basketService.find.mockReturnValue(throwError(() => 'Error'))
+    it('should fall back to the translation id when translation fails', () => {
+        translateServiceGetSpy.mockReturnValue(throwError(() => 'BASKET_ADD_PRODUCT'))
+        sessionStorage.setItem('bid', '4711')
+        component.addToBasket(1)
+        expect(snackBarHelper.open).toHaveBeenCalledWith('BASKET_ADD_PRODUCT', 'confirmBar')
+        expect(basketService.updateNumberOfCartItems).toHaveBeenCalled()
+    })
+
+    it('should not add anything to basket without a product id', () => {
         sessionStorage.setItem('bid', '815')
         component.addToBasket(undefined)
+        expect(basketService.save).not.toHaveBeenCalled()
         expect(snackBarHelper.open).not.toHaveBeenCalled()
     })
 
-    it('should log errors retrieving basket directly to browser console', () => {
-        basketService.find.mockReturnValue(throwError(() => 'Error'))
-        sessionStorage.setItem('bid', '815')
-        console.log = vi.fn()
-        component.addToBasket(2)
-        expect(console.log).toHaveBeenCalledWith('Error')
-    })
-
-    it('should not add anything to basket on error retrieving existing basket item', () => {
+    it('should show the error message returned when adding to basket fails', () => {
         vi.spyOn(console, 'log').mockImplementation(() => {})
-        basketService.find.mockReturnValue(of({ Products: [{ id: 1 }, { id: 2, name: 'Tomato Juice', BasketItem: { id: 42 } }] }))
-        basketService.get.mockReturnValue(throwError(() => 'Error'))
+        basketService.save.mockReturnValue(throwError(() => ({ error: { error: 'You can order only up to 5 items of this product.' } })))
         sessionStorage.setItem('bid', '4711')
-        component.addToBasket(2)
-        expect(snackBarHelper.open).not.toHaveBeenCalled()
-    })
-
-    it('should log errors retrieving basket item directly to browser console', () => {
-        basketService.find.mockReturnValue(of({ Products: [{ id: 1 }, { id: 2, name: 'Tomato Juice', BasketItem: { id: 42 } }] }))
-        basketService.get.mockReturnValue(throwError(() => 'Error'))
-        sessionStorage.setItem('bid', '4711')
-        console.log = vi.fn()
-        component.addToBasket(2)
-        expect(console.log).toHaveBeenCalledWith('Error')
-    })
-
-    it('should log errors updating basket directly to browser console', () => {
-        basketService.find.mockReturnValue(of({ Products: [{ id: 1 }, { id: 2, name: 'Tomato Juice', BasketItem: { id: 42 } }] }))
-        basketService.put.mockReturnValue(throwError(() => 'Error'))
-        sessionStorage.setItem('bid', '4711')
-        console.log = vi.fn()
-        component.addToBasket(2)
-        expect(console.log).toHaveBeenCalledWith('Error')
-    })
-
-    it('should not add anything to basket on error retrieving product associated with basket item', () => {
-        vi.spyOn(console, 'log').mockImplementation(() => {})
-        basketService.find.mockReturnValue(of({ Products: [{ id: 1 }, { id: 2, name: 'Tomato Juice', BasketItem: { id: 42 } }] }))
-        productService.get.mockReturnValue(throwError(() => 'Error'))
-        sessionStorage.setItem('bid', '4711')
-        component.addToBasket(2)
-        expect(snackBarHelper.open).not.toHaveBeenCalled()
-    })
-
-    it('should log errors retrieving product associated with basket item directly to browser console', () => {
-        basketService.find.mockReturnValue(of({ Products: [{ id: 1 }, { id: 2, name: 'Tomato Juice', BasketItem: { id: 42 } }] }))
-        productService.get.mockReturnValue(throwError(() => 'Error'))
-        sessionStorage.setItem('bid', '4711')
-        console.log = vi.fn()
-        component.addToBasket(2)
-        expect(console.log).toHaveBeenCalledWith('Error')
-    })
-
-    it('should not add anything on error creating new basket item', () => {
-        basketService.find.mockReturnValue(of({ Products: [] }))
-        basketService.save.mockReturnValue(throwError(() => 'Error'))
-        sessionStorage.setItem('bid', '4711')
-        component.addToBasket(2)
-        expect(snackBarHelper.open).toHaveBeenCalled()
+        component.addToBasket(1)
+        expect(snackBarHelper.open).toHaveBeenCalledWith('You can order only up to 5 items of this product.', 'errorBar')
+        expect(basketService.updateNumberOfCartItems).not.toHaveBeenCalled()
     })
 
     it('should log errors creating new basket item directly to browser console', () => {
-        basketService.find.mockReturnValue(of({ Products: [] }))
         basketService.save.mockReturnValue(throwError(() => 'Error'))
         console.log = vi.fn()
         sessionStorage.setItem('bid', '4711')
         component.addToBasket(2)
         expect(snackBarHelper.open).toHaveBeenCalled()
+        expect(console.log).toHaveBeenCalledWith('Error')
     })
 
     it('should not add anything on error retrieving product after creating new basket item', () => {
-        basketService.find.mockReturnValue(of({ Products: [] }))
+        vi.spyOn(console, 'log').mockImplementation(() => {})
         productService.get.mockReturnValue(throwError(() => 'Error'))
         sessionStorage.setItem('bid', '4711')
         component.addToBasket(2)
@@ -238,7 +179,6 @@ describe('ProductComponent', () => {
     })
 
     it('should log errors retrieving product after creating new basket item directly to browser console', () => {
-        basketService.find.mockReturnValue(of({ Products: [] }))
         productService.get.mockReturnValue(throwError(() => 'Error'))
         console.log = vi.fn()
         sessionStorage.setItem('bid', '4711')
@@ -279,7 +219,7 @@ describe('ProductComponent', () => {
         it('should not do anything when called without a product id', () => {
             component.addToBasket(undefined)
             expect(basketService.addToGuestBasket).not.toHaveBeenCalled()
-            expect(basketService.find).not.toHaveBeenCalled()
+            expect(basketService.save).not.toHaveBeenCalled()
         })
     })
 
