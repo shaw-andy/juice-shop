@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { describe, it, beforeEach } from 'node:test'
+import { describe, it, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import { challenges } from '../../data/datacache'
 import { type Challenge } from '@juice-shop/data/types'
-import { checkUploadSize, checkFileType } from '../../routes/fileUpload'
+import { checkUploadSize, checkFileType, handleZipFileUpload } from '../../routes/fileUpload'
 
 void describe('fileUpload', () => {
   let req: any
@@ -61,5 +63,39 @@ void describe('fileUpload', () => {
     checkFileType(req, res, () => {})
 
     assert.equal(challenges.uploadTypeChallenge.solved, false)
+  })
+})
+
+const nestedDir = path.resolve('uploads/complaints/complaint-folder')
+
+void describe('fileUpload zip extraction', () => {
+  after(async () => {
+    await fs.rm(nestedDir, { recursive: true, force: true })
+  })
+
+  void it('stores files from a zip that also contains a directory entry', async () => {
+    const buffer = await fs.readFile(path.resolve('test/files/nestedComplaint.zip'))
+    let statusCode = 0
+    let ended = false
+    const res = {
+      status: (code: number) => {
+        statusCode = code
+        return res
+      },
+      end: () => {
+        ended = true
+      }
+    }
+    let nextArg: unknown
+    const next = (err?: unknown) => {
+      nextArg = err
+    }
+
+    await handleZipFileUpload({ file: { originalname: 'nestedComplaint.zip', buffer } } as any, res as any, next)
+
+    assert.equal(nextArg, undefined)
+    assert.equal(statusCode, 204)
+    assert.equal(ended, true)
+    assert.equal(await fs.readFile(path.join(nestedDir, 'invoice.txt'), 'utf8'), 'nested-ok\n')
   })
 })

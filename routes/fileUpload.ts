@@ -28,10 +28,15 @@ async function extractZipBuffer (buffer: Buffer) {
   const directory = await unzipper.Open.buffer(buffer)
   for (const entry of directory.files) {
     const fileName = entry.path
+    if (entry.type === 'Directory' || fileName.endsWith('/')) {
+      continue
+    }
     const absolutePath = path.resolve('uploads/complaints/' + fileName)
     challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
     if (absolutePath.includes(path.resolve('.'))) {
-      await pipeline(entry.stream(), fs.createWriteStream('uploads/complaints/' + fileName))
+      const destination = 'uploads/complaints/' + fileName
+      await fs.promises.mkdir(path.dirname(destination), { recursive: true })
+      await pipeline(entry.stream(), fs.createWriteStream(destination))
     }
   }
 }
