@@ -51,7 +51,7 @@ void describe('/dataerasure', () => {
     assert.ok(res.text.includes('Error: Blocked illegal activity'))
   })
 
-  void it('POST erasure request does not actually delete the user', async () => {
+  void it('POST erasure request without security answer is rejected and does not delete the user', async () => {
     const { token } = await login(app, { email: 'bjoern.kimminich@gmail.com', password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI=' })
 
     const res = await request(app)
@@ -59,8 +59,7 @@ void describe('/dataerasure', () => {
       .set({ Cookie: 'token=' + token })
       .field('email', 'bjoern.kimminich@gmail.com')
 
-    assert.equal(res.status, 200)
-    assert.ok(res.headers['content-type']?.includes('text/html'))
+    assert.equal(res.status, 401)
 
     const loginRes = await request(app)
       .post('/rest/user/login')
@@ -78,7 +77,7 @@ void describe('/dataerasure', () => {
     assert.ok(res.text.includes('Error: Blocked illegal activity'))
   })
 
-  void it('POST erasure request with empty layout parameter returns', async () => {
+  void it('POST erasure request with empty layout parameter and no security answer is rejected', async () => {
     const { token } = await login(app, { email: 'bjoern.kimminich@gmail.com', password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI=' })
 
     const res = await request(app)
@@ -86,7 +85,7 @@ void describe('/dataerasure', () => {
       .set({ Cookie: 'token=' + token })
       .send({ layout: null })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
   })
 
   if (utils.isChallengeEnabled(challenges.lfrChallenge)) {

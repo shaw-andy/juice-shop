@@ -472,6 +472,15 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   app.get('/api/Deliverys', utils.asyncHandler(delivery.getDeliveryMethods()))
   app.get('/api/Deliverys/:id', utils.asyncHandler(delivery.getDeliveryMethod()))
   // vuln-code-snippet end changeProductChallenge
+  /* Account deletion must go through the confirmed /dataerasure form */
+  app.post('/api/PrivacyRequests', (req: Request, res: Response, next: NextFunction) => {
+    const body = req.body
+    if (typeof body !== 'object' || body === null || Array.isArray(body) || (body.deletionRequested !== undefined && body.deletionRequested !== false)) {
+      res.status(403).json({ status: 'error', message: 'Deletion requests must be submitted via /dataerasure' })
+      return
+    }
+    next()
+  })
 
   /* Verify the 2FA Token */
   app.post('/rest/2fa/verify',

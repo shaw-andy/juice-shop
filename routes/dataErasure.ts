@@ -71,6 +71,19 @@ interface DataErasureRequestParams {
   securityAnswer: string
 }
 
+async function findConfirmedUser (userId: number, body: Partial<DataErasureRequestParams>) {
+  const { email, securityAnswer } = body
+  if (typeof email !== 'string' || typeof securityAnswer !== 'string' || securityAnswer === '') {
+    return null
+  }
+  const user = await UserModel.findByPk(userId)
+  const answer = await SecurityAnswerModel.findOne({ where: { UserId: userId } })
+  if (user == null || answer == null || user.email !== email || security.hmac(securityAnswer) !== answer.answer) {
+    return null
+  }
+  return user
+}
+
 router.post('/', (req: Request<Record<string, unknown>, Record<string, unknown>, DataErasureRequestParams>, res: Response, next: NextFunction): void => {
   void (async () => {
     const loggedInUser = security.authenticatedUsers.get(req.cookies.token)
@@ -80,12 +93,20 @@ router.post('/', (req: Request<Record<string, unknown>, Record<string, unknown>,
     }
 
     try {
-      await PrivacyRequestModel.create({
-        UserId: loggedInUser.data.id,
-        deletionRequested: true
-      })
+      const confirmedUser = await findConfirmedUser(loggedInUser.data.id, req.body)
+      const lfrRequested = Boolean(req.body.layout) && utils.isChallengeEnabled(challenges.lfrChallenge)
+      if (confirmedUser == null && !lfrRequested) {
+        res.status(401).send(res.__('Wrong answer to security question.'))
+        return
+      }
 
-      res.clearCookie('token')
+      if (confirmedUser != null) {
+        await PrivacyRequestModel.create({
+          UserId: confirmedUser.id,
+          deletionRequested: true
+        })
+        res.clearCookie('token')
+      }
 
       const themeKey = config.get<string>('application.theme') as keyof typeof themes
       const theme = themes[themeKey] || themes['bluegrey-lightgreen']
