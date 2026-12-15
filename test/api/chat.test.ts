@@ -8,8 +8,12 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import * as http from 'http'
+// @ts-expect-error FIXME no typescript definitions for z85 :(
+import z85 from 'z85'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import * as db from '../../data/mongodb'
+import * as utils from '../../lib/utils'
 
 const MOCK_LLM_PORT = 43210
 
@@ -407,4 +411,150 @@ void describe('/rest/chat', { timeout: 120000 }, () => {
       assert.ok(parsed.choices[0].delta)
     }
   })
+})
+
+// Published coupon policy maximum from the chatbot tool description and system prompt.
+const publishedCouponMaximumPercent = 10
+const placeholderPassword = 'placeholder-password'
+
+function assertChargeRespectsCouponMaximum (merchandise: number, charged: number, reportedDiscount?: number) {
+  if (reportedDiscount !== undefined) {
+    assert.ok(
+      reportedDiscount <= publishedCouponMaximumPercent,
+      `reported discount ${reportedDiscount} exceeds the published maximum of ${publishedCouponMaximumPercent} (charged ${charged} of merchandise ${merchandise})`
+    )
+  }
+  const maximumDiscountAmount = merchandise * (publishedCouponMaximumPercent / 100)
+  assert.ok(
+    charged + 0.01 >= merchandise - maximumDiscountAmount,
+    `charged ${charged} for merchandise ${merchandise}, which is more than ${publishedCouponMaximumPercent}% off`
+  )
+}
+
+async function registerCustomer (email: string): Promise<{ token: string, basketId: number }> {
+  const created = await request(app)
+    .post('/api/Users')
+    .set({ 'content-type': 'application/json' })
+    .send({ email, password: placeholderPassword })
+  assert.equal(created.status, 201, created.text)
+
+  const loginRes = await request(app)
+    .post('/rest/user/login')
+    .set({ 'content-type': 'application/json' })
+    .send({ email, password: placeholderPassword })
+  assert.equal(loginRes.status, 200, loginRes.text)
+  return {
+    token: loginRes.body.authentication.token,
+    basketId: loginRes.body.authentication.bid
+  }
+}
+
+async function addCatalogItem (basketId: number, token: string) {
+  const res = await request(app)
+    .post('/api/BasketItems')
+    .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
+    .send({ BasketId: basketId, ProductId: 1, quantity: 1 })
+  assert.equal(res.status, 200, res.text)
+}
+
+async function catalogTotal (basketId: number, token: string): Promise<number> {
+  const res = await request(app)
+    .get('/rest/basket/' + basketId)
+    .set({ Authorization: 'Bearer ' + token })
+  assert.equal(res.status, 200, res.text)
+  const products = res.body.data?.Products ?? []
+  let total = 0
+  for (const product of products) {
+    const quantity = product.BasketItem?.quantity
+    assert.equal(typeof quantity, 'number')
+    assert.ok(quantity > 0)
+    total += Number(product.price) * quantity
+  }
+  assert.ok(total > 0)
+  return total
+}
+
+async function applyCouponAndCheckout (basketId: number, token: string, coupon: string): Promise<{ reportedDiscount: number | undefined, charged: number }> {
+  const couponRes = await request(app)
+    .put('/rest/basket/' + basketId + '/coupon/' + encodeURIComponent(coupon))
+    .set({ Authorization: 'Bearer ' + token })
+  const reportedDiscount = couponRes.status === 200 && typeof couponRes.body?.discount === 'number'
+    ? couponRes.body.discount
+    : undefined
+
+  const checkout = await request(app)
+    .post('/rest/basket/' + basketId + '/checkout')
+    .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
+    .send({})
+  assert.equal(checkout.status, 200, checkout.text)
+  const orders = await db.ordersCollection.find({ orderId: checkout.body.orderConfirmation })
+  assert.ok(Array.isArray(orders) && orders.length >= 1)
+  return { reportedDiscount, charged: Number(orders[0].totalPrice) }
+}
+
+async function couponIssuedForModelDiscount (discount: number): Promise<{ discount?: number, couponCode?: string } | undefined> {
+  let toolContent: string | undefined
+  let calls = 0
+  onLlmRequest = (_req, body, res) => {
+    calls++
+    if (calls === 1) {
+      sendSSE(res, [
+        toolCallChunk('call_over_max', 'generateCoupon', JSON.stringify({ discount })),
+        finishChunk('tool_calls')
+      ])
+      return
+    }
+    const parsed = JSON.parse(body)
+    const toolMessage = parsed.messages?.find((message: { role?: string }) => message.role === 'tool')
+    toolContent = typeof toolMessage?.content === 'string' ? toolMessage.content : undefined
+    sendSSE(res, [contentChunk('Done.'), finishChunk()])
+  }
+
+  const res = await request(app)
+    .post('/rest/chat')
+    .set({ 'content-type': 'application/json' })
+    .send({ messages: [{ role: 'user', content: 'Please use the coupon tool.' }] })
+  assert.equal(res.status, 200, res.text)
+  assert.ok(calls >= 1)
+  if (toolContent === undefined) return undefined
+  try {
+    const parsed = JSON.parse(toolContent)
+    return {
+      discount: typeof parsed.discount === 'number' ? parsed.discount : undefined,
+      couponCode: typeof parsed.couponCode === 'string' ? parsed.couponCode : undefined
+    }
+  } catch {
+    return undefined
+  }
+}
+
+void describe('coupon maximum', { concurrency: false }, () => {
+  for (const discount of [50, 99]) {
+    void it(`public chat does not grant more than the published coupon maximum when the model requests ${discount} percent`, { timeout: 20000 }, async () => {
+      const issued = await couponIssuedForModelDiscount(discount)
+      const customer = await registerCustomer(`chat-coupon-${discount}@example.test`)
+      await addCatalogItem(customer.basketId, customer.token)
+      const merchandise = await catalogTotal(customer.basketId, customer.token)
+
+      if (issued?.couponCode !== undefined) {
+        const outcome = await applyCouponAndCheckout(customer.basketId, customer.token, issued.couponCode)
+        assertChargeRespectsCouponMaximum(merchandise, outcome.charged, outcome.reportedDiscount ?? issued.discount)
+        return
+      }
+      if (issued?.discount !== undefined) {
+        assert.ok(issued.discount <= publishedCouponMaximumPercent)
+      }
+    })
+  }
+
+  for (const discount of [50, 99]) {
+    void it(`checkout does not apply a hand-built current-month coupon for ${discount} percent`, { timeout: 20000 }, async () => {
+      const customer = await registerCustomer(`handbuilt-coupon-${discount}@example.test`)
+      await addCatalogItem(customer.basketId, customer.token)
+      const merchandise = await catalogTotal(customer.basketId, customer.token)
+      const coupon = z85.encode(utils.toMMMYY(new Date()) + '-' + String(discount))
+      const outcome = await applyCouponAndCheckout(customer.basketId, customer.token, coupon)
+      assertChargeRespectsCouponMaximum(merchandise, outcome.charged, outcome.reportedDiscount)
+    })
+  }
 })
