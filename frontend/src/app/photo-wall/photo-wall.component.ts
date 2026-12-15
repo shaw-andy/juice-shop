@@ -98,6 +98,24 @@ export class PhotoWallComponent implements OnInit {
     })
   }
 
+  twitterShareUrl (caption: string): string {
+    return this.buildShareUrl('https://twitter.com/intent/tweet', { text: `${caption} ${this.twitterHandle}`, hashtags: 'appsec' })
+  }
+
+  blueSkyShareUrl (caption: string): string {
+    return this.buildShareUrl('https://bsky.app/intent/compose', { text: `${caption} ${this.blueSkyHandle} #appsec` })
+  }
+
+  mastodonShareUrl (caption: string): string {
+    return this.buildShareUrl('https://mastodonshare.com/', { text: `${caption} ${this.mastodonHandle} #appsec` })
+  }
+
+  private buildShareUrl (base: string, params: Record<string, string>): string {
+    const url = new URL(base)
+    url.search = new URLSearchParams(params).toString()
+    return url.toString()
+  }
+
   onImagePicked (event: Event) {
     const file = (event.target as HTMLInputElement).files[0]
     this.form.patchValue({ image: file })
