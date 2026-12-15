@@ -94,8 +94,17 @@ export const userEmailFrom = ({ headers }: any) => {
   return headers ? headers['x-user-email'] : undefined
 }
 
+export const MAX_COUPON_DISCOUNT = 10
+
+export const isAllowedCouponDiscount = (discount: unknown): discount is number => {
+  return typeof discount === 'number' && Number.isInteger(discount) && discount > 0 && discount <= MAX_COUPON_DISCOUNT
+}
+
 export const generateCoupon = (discount: number, date = new Date()) => {
-  const coupon = utils.toMMMYY(date) + '-' + discount
+  if (!isAllowedCouponDiscount(discount)) {
+    throw new Error(`Coupon discount must be an integer between 1 and ${MAX_COUPON_DISCOUNT}`)
+  }
+  const coupon = utils.toMMMYY(date) + '-' + String(discount).padStart(2, '0')
   return z85.encode(coupon)
 }
 
@@ -108,8 +117,8 @@ export const discountFromCoupon = (coupon?: string) => {
     const parts = decoded.toString().split('-')
     const validity = parts[0]
     if (utils.toMMMYY(new Date()) === validity) {
-      const discount = parts[1]
-      return parseInt(discount)
+      const discount = parseInt(parts[1])
+      return isAllowedCouponDiscount(discount) ? discount : undefined
     }
   }
 }
