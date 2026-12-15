@@ -14,13 +14,16 @@ import { QuantityModel } from '../../models/quantity'
 import { WalletModel } from '../../models/wallet'
 import * as db from '../../data/mongodb'
 import * as security from '../../lib/insecurity'
+import * as utils from '../../lib/utils'
+// @ts-expect-error FIXME no typescript definitions for z85 :(
+import z85 from 'z85'
 
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
 
-const validCoupon = security.generateCoupon(15)
-const outdatedCoupon = security.generateCoupon(20, new Date(2001, 0, 1))
-const forgedCoupon = security.generateCoupon(99)
+const validCoupon = security.generateCoupon(10)
+const outdatedCoupon = security.generateCoupon(10, new Date(2001, 0, 1))
+const forgedCoupon = z85.encode(utils.toMMMYY(new Date()) + '-99')
 
 before(
   async () => {
@@ -152,13 +155,11 @@ void describe('/rest/basket/:id/checkout', () => {
     assert.ok(res.body.orderConfirmation !== undefined)
   })
 
-  void it('POST placing an order for a basket with 99% discount is possible', async () => {
+  void it('PUT applying a forged coupon above the maximum discount is not accepted', async () => {
     const couponRes = await request(app)
       .put('/rest/basket/2/coupon/' + encodeURIComponent(forgedCoupon))
       .set(authHeader)
-    assert.equal(couponRes.status, 200)
-    assert.ok(couponRes.headers['content-type']?.includes('application/json'))
-    assert.equal(couponRes.body.discount, 99)
+    assert.equal(couponRes.status, 404)
 
     const res = await request(app).post('/rest/basket/2/checkout').set(authHeader)
     assert.equal(res.status, 200)
@@ -208,7 +209,7 @@ void describe('/rest/basket/:id/coupon/:coupon', () => {
       .set(authHeader)
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.equal(res.body.discount, 15)
+    assert.equal(res.body.discount, 10)
   })
 
   void it('PUT apply invalid coupon is not accepted', async () => {
