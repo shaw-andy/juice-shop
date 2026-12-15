@@ -25,14 +25,14 @@ void describe('/rest/user/change-password', () => {
       .set({ 'content-type': 'application/json' })
       .send({
         email: 'kuni@be.rt',
-        password: 'kunigunde'
+        password: 'kunigunde-Passw0rd'
       })
       .expect(201)
 
-    const { token } = await login(app, { email: 'kuni@be.rt', password: 'kunigunde' })
+    const { token } = await login(app, { email: 'kuni@be.rt', password: 'kunigunde-Passw0rd' })
 
     const res = await request(app)
-      .get('/rest/user/change-password?current=kunigunde&new=foo&repeat=foo')
+      .get('/rest/user/change-password?current=kunigunde-Passw0rd&new=foo-Passw0rd&repeat=foo-Passw0rd')
       .set({ Authorization: 'Bearer ' + token })
 
     assert.equal(res.status, 200)
@@ -45,7 +45,7 @@ void describe('/rest/user/change-password', () => {
     })
 
     const res = await request(app)
-      .get('/rest/user/change-password?current=definetely_wrong&new=blubb&repeat=blubb')
+      .get('/rest/user/change-password?current=definetely_wrong&new=blubb-Passw0rd&repeat=blubb-Passw0rd')
       .set({ Authorization: 'Bearer ' + token })
 
     assert.equal(res.status, 401)
@@ -68,9 +68,16 @@ void describe('/rest/user/change-password', () => {
     assert.ok(res.text.includes('New and repeated password do not match'))
   })
 
-  void it('GET password change without passing an authorization token', async () => {
+  void it('GET password change with too short new password is rejected', async () => {
     const res = await request(app)
       .get('/rest/user/change-password?new=foo&repeat=foo')
+
+    assert.equal(res.status, 400)
+  })
+
+  void it('GET password change without passing an authorization token', async () => {
+    const res = await request(app)
+      .get('/rest/user/change-password?new=foo-Passw0rd&repeat=foo-Passw0rd')
 
     assert.equal(res.status, 500)
     assert.ok(res.headers['content-type']?.includes('text/html'))
@@ -80,7 +87,7 @@ void describe('/rest/user/change-password', () => {
 
   void it('GET password change with passing unrecognized authorization token', async () => {
     const res = await request(app)
-      .get('/rest/user/change-password?new=foo&repeat=foo')
+      .get('/rest/user/change-password?new=foo-Passw0rd&repeat=foo-Passw0rd')
       .set({ Authorization: 'Bearer unknown' })
 
     assert.equal(res.status, 500)
@@ -111,8 +118,8 @@ void describe('/rest/user/reset-password', () => {
       .send({
         email: 'jim@' + config.get<string>('application.domain'),
         answer: 'Samuel',
-        new: 'ncc-1701',
-        repeat: 'ncc-1701'
+        new: 'ncc-1701-Passw0rd',
+        repeat: 'ncc-1701-Passw0rd'
       })
 
     assert.equal(res.status, 200)
@@ -181,12 +188,26 @@ void describe('/rest/user/reset-password', () => {
       .send({
         email: 'bjoern@' + config.get<string>('application.domain'),
         answer: '25436',
-        new: '12345',
-        repeat: '12345'
+        new: '12345-Passw0rd',
+        repeat: '12345-Passw0rd'
       })
 
     assert.equal(res.status, 401)
     assert.ok(res.text.includes('Wrong answer to security question.'))
+  })
+
+  void it('POST password reset with too short new password is rejected', async () => {
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'jim@' + config.get<string>('application.domain'),
+        answer: 'Samuel',
+        new: '12345',
+        repeat: '12345'
+      })
+
+    assert.equal(res.status, 400)
   })
 
   void it('POST password reset without any data is blocked', async () => {

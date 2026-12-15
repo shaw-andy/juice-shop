@@ -199,7 +199,7 @@ async function createUsers () {
           profileImage: `assets/public/images/uploads/${profileImage ?? (role === security.roles.admin ? 'defaultAdmin.png' : 'default.svg')}`,
           totpSecret,
           lastLoginIp
-        })
+        }, { validate: false })
         datacache.users[key] = user
         if (securityQuestion != null) await createSecurityAnswer(user.id, securityQuestion.id, securityQuestion.answer)
         if (feedback != null) await createFeedback(user.id, feedback.comment, feedback.rating, user.email)
@@ -311,7 +311,7 @@ async function createRandomFakeUsers () {
     async () => await UserModel.create({
       email: getGeneratedRandomFakeUserEmail(),
       password: makeRandomString(5)
-    })
+    }, { validate: false })
   ))
 }
 

@@ -49,7 +49,7 @@ void describe('/api/Users', () => {
       .set(jsonHeader)
       .send({
         email: 'horst@horstma.nn',
-        password: 'hooooorst'
+        password: 'hooooorst-Passw0rd'
       })
     assert.equal(res.status, 201)
     assert.ok(res.headers['content-type']?.includes('application/json'))
@@ -65,7 +65,7 @@ void describe('/api/Users', () => {
       .set(jsonHeader)
       .send({
         email: 'horst2@horstma.nn',
-        password: 'hooooorst',
+        password: 'hooooorst-Passw0rd',
         role: 'admin'
       })
     assert.equal(res.status, 201)
@@ -85,12 +85,19 @@ void describe('/api/Users', () => {
         email: ' ',
         password: ' '
       })
-    assert.equal(res.status, 201)
+    assert.equal(res.status, 400)
     assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.equal(typeof res.body.data.id, 'number')
-    assert.equal(typeof res.body.data.createdAt, 'string')
-    assert.equal(typeof res.body.data.updatedAt, 'string')
-    assert.equal(res.body.data.password, undefined)
+  })
+
+  void it('POST new user with too short password is rejected', async () => {
+    const res = await request(app)
+      .post('/api/Users')
+      .set(jsonHeader)
+      .send({
+        email: 'short-password@test.test',
+        password: 'aB3x9'
+      })
+    assert.equal(res.status, 400)
   })
 
   void it('POST same blank user in database', async () => {
@@ -118,7 +125,7 @@ void describe('/api/Users', () => {
       .set(jsonHeader)
       .send({
         email: ' test@gmail.com',
-        password: ' test'
+        password: ' test-Passw0rd'
       })
     assert.equal(res.status, 201)
     assert.ok(res.headers['content-type']?.includes('application/json'))
@@ -133,7 +140,7 @@ void describe('/api/Users', () => {
       .set(jsonHeader)
       .send({
         email: 'horst3@horstma.nn',
-        password: 'hooooorst',
+        password: 'hooooorst-Passw0rd',
         role: 'deluxe'
       })
     assert.equal(res.status, 201)
@@ -151,7 +158,7 @@ void describe('/api/Users', () => {
       .set(jsonHeader)
       .send({
         email: 'horst4@horstma.nn',
-        password: 'hooooorst',
+        password: 'hooooorst-Passw0rd',
         role: 'accounting'
       })
     assert.equal(res.status, 201)
@@ -169,7 +176,7 @@ void describe('/api/Users', () => {
       .set(jsonHeader)
       .send({
         email: 'horst5@horstma.nn',
-        password: 'hooooorst',
+        password: 'hooooorst-Passw0rd',
         role: 'accountinguser'
       })
     assert.equal(res.status, 400)
