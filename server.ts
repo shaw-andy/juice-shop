@@ -426,19 +426,17 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   /* User registration challenge verifications before finale takes over */
   app.post('/api/Users', (req: Request, res: Response, next: NextFunction) => {
     if (req.body.email !== undefined && req.body.password !== undefined && req.body.passwordRepeat !== undefined) {
-      if (req.body.email.length !== 0 && req.body.password.length !== 0) {
-        req.body.email = req.body.email.trim()
-        req.body.password = req.body.password.trim()
-        req.body.passwordRepeat = req.body.passwordRepeat.trim()
-      } else {
-        res.status(400).send(res.__('Invalid email/password cannot be empty'))
-      }
+      req.body.email = req.body.email.trim()
+      req.body.password = req.body.password.trim()
+      req.body.passwordRepeat = req.body.passwordRepeat.trim()
     }
+    res.locals.emptyCredentials = req.body.email === '' || req.body.password === ''
     next()
   })
   app.post('/api/Users', verify.registerAdminChallenge())
   app.post('/api/Users', verify.passwordRepeatChallenge()) // vuln-code-snippet hide-end
   app.post('/api/Users', verify.emptyUserRegistration())
+  app.post('/api/Users', (req: Request, res: Response, next: NextFunction) => { if (res.locals.emptyCredentials) { res.status(400).send(res.__('Invalid email/password cannot be empty')); return } next() }) // vuln-code-snippet hide-line
   /* Unauthorized users are not allowed to access B2B API */
   app.use('/b2b/v2', security.isAuthorized())
   /* Check if the quantity is available in stock and limit per user not exceeded, then add item to basket */
