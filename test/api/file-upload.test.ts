@@ -7,6 +7,7 @@ import { describe, it, before } from 'node:test'
 import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
+import fs from 'node:fs/promises'
 import path from 'node:path'
 import { challenges } from '../../data/datacache'
 import * as utils from '../../lib/utils'
@@ -119,6 +120,21 @@ void describe('/file-upload', () => {
       .post('/file-upload')
       .attach('file', file)
     assert.equal(res.status, 500)
+  })
+
+  void it('POST zip file that contains a directory entry', async () => {
+    const file = path.resolve(__dirname, '../files/nestedComplaint.zip')
+    const nestedDir = path.resolve('uploads/complaints/complaint-folder')
+    await fs.rm(nestedDir, { recursive: true, force: true })
+    try {
+      const res = await request(app)
+        .post('/file-upload')
+        .attach('file', file)
+      assert.equal(res.status, 204)
+      assert.equal(await fs.readFile(path.join(nestedDir, 'invoice.txt'), 'utf8'), 'nested-ok\n')
+    } finally {
+      await fs.rm(nestedDir, { recursive: true, force: true })
+    }
   })
 
   void it('POST zip file with directory traversal payload', async () => {
