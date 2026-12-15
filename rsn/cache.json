@@ -1335,24 +1335,44 @@
 		]
 	},
 	"weakPasswordChallenge_1_correct.ts": {
-		"added": [],
+		"added": [
+			5,
+			6,
+			7,
+			8,
+			9
+		],
 		"removed": [
+			5,
 			6
 		]
 	},
 	"weakPasswordChallenge_2.ts": {
-		"added": [],
-		"removed": [
+		"added": [
+			5,
 			6,
 			7,
 			8,
-			9,
-			10
+			9
+		],
+		"removed": [
+			5,
+			6,
+			7,
+			8,
+			9
 		]
 	},
 	"weakPasswordChallenge_3.ts": {
-		"added": [],
+		"added": [
+			5,
+			6,
+			7,
+			8,
+			9
+		],
 		"removed": [
+			5,
 			6,
 			7,
 			8,
@@ -1360,8 +1380,16 @@
 		]
 	},
 	"weakPasswordChallenge_4.ts": {
-		"added": [],
-		"removed": []
+		"added": [
+			5,
+			6,
+			7,
+			8,
+			9
+		],
+		"removed": [
+			5
+		]
 	},
 	"web3SandboxChallenge_1_correct.ts": {
 		"added": [

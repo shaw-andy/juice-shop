@@ -24,7 +24,7 @@ void describe('/rest/user/login', () => {
       .set({ 'content-type': 'application/json' })
       .send({
         email: 'kalli@kasper.le',
-        password: 'kallliiii'
+        password: 'kallliiii-Passw0rd'
       })
       .expect(201)
 
@@ -33,7 +33,7 @@ void describe('/rest/user/login', () => {
       .set({ 'content-type': 'application/json' })
       .send({
         email: 'kalli@kasper.le',
-        password: 'kallliiii'
+        password: 'kallliiii-Passw0rd'
       })
 
     assert.equal(res.status, 200)

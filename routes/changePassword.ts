@@ -8,6 +8,7 @@ import * as challengeUtils from '../lib/challengeUtils'
 import { challenges } from '../data/datacache'
 import { UserModel } from '../models/user'
 import * as security from '../lib/insecurity'
+import { isAcceptablePassword, PASSWORD_POLICY_MESSAGE } from '../lib/passwordPolicy'
 
 export function changePassword () {
   return async ({ query, headers, connection }: Request, res: Response, next: NextFunction) => {
@@ -21,6 +22,9 @@ export function changePassword () {
       return
     } else if (newPassword !== repeatPassword) {
       res.status(401).send(res.__('New and repeated password do not match.'))
+      return
+    } else if (!isAcceptablePassword(newPasswordInString)) {
+      res.status(400).send(PASSWORD_POLICY_MESSAGE)
       return
     }
 

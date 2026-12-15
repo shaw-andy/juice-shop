@@ -16,6 +16,10 @@ import * as challengeUtils from '../lib/challengeUtils'
 import * as utils from '../lib/utils'
 import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
+import { isAcceptablePassword, PASSWORD_POLICY_MESSAGE } from '../lib/passwordPolicy'
+
+// Clear-text passwords are only visible in the setter, so its verdict is kept here for the model validator.
+const usersWithRejectedPassword = new WeakSet<object>()
 
 class User extends Model<
 InferAttributes<User>,
@@ -70,6 +74,11 @@ const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start wea
       password: {
         type: DataTypes.STRING,
         set (clearTextPassword: string) {
+          if (isAcceptablePassword(clearTextPassword)) {
+            usersWithRejectedPassword.delete(this)
+          } else {
+            usersWithRejectedPassword.add(this)
+          }
           this.setDataValue('password', security.hash(clearTextPassword)) // vuln-code-snippet vuln-line weakPasswordChallenge
         }
       }, // vuln-code-snippet end weakPasswordChallenge
@@ -118,7 +127,14 @@ const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start wea
     {
       tableName: 'Users',
       paranoid: true,
-      sequelize
+      sequelize,
+      validate: {
+        passwordPolicy (this: User) {
+          if (usersWithRejectedPassword.has(this)) {
+            throw new Error(PASSWORD_POLICY_MESSAGE)
+          }
+        }
+      }
     }
   )
 
