@@ -52,6 +52,7 @@
         mat-raised-button
         color="primary"
         aria-label="Button to deposit"
+        [disabled]="!session"
         (click)="depositETH()"
         >
         <mat-icon>monetization_on</mat-icon>
@@ -63,6 +64,7 @@
         mat-raised-button
         color="warning"
         aria-label="Button to withdraw"
+        [disabled]="!session"
         (click)="withdrawETH()"
         >
         <mat-icon>local_atm</mat-icon>
