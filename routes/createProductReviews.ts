@@ -11,8 +11,14 @@ import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
 
+const maxReviewLength = 2000
+
 export function createProductReviews () {
   return async (req: Request, res: Response) => {
+    if (typeof req.body.message !== 'string' || req.body.message.length > maxReviewLength) {
+      return res.status(400).json({ error: `Review message must be a string of at most ${maxReviewLength} characters` })
+    }
+
     const user = security.authenticatedUsers.from(req)
     challengeUtils.solveIf(
       challenges.forgedReviewChallenge,
