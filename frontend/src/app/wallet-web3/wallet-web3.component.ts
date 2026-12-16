@@ -20,6 +20,7 @@ import { MatButtonModule } from '@angular/material/button'
 import { MatCardModule } from '@angular/material/card'
 const { ethereum } = window
 const BankAddress = '0x413744D59d31AFDC2889aeE602636177805Bd7b0'
+const SepoliaChainId = 11155111
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const client = createClient({
   autoConnect: true,
@@ -55,19 +56,18 @@ export class WalletWeb3Component implements OnInit {
   }
 
   async handleChainChanged () {
+    this.session = false
     await this.handleAuth()
   }
 
   async depositETH () {
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
-
-      const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
       const depositAmount = this.inputAmount.toString()
-      const transaction = await contract.ethdeposit(this.metamaskAddress, {
-        value: ethers.utils.parseEther(depositAmount)
-      })
+      const transaction = await this.sendBankTransaction(async (contract) =>
+        await contract.populateTransaction.ethdeposit(this.metamaskAddress, {
+          value: ethers.utils.parseEther(depositAmount)
+        })
+      )
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const txConfirmation = await transaction.wait()
       this.getUserEthBalance()
@@ -78,19 +78,38 @@ export class WalletWeb3Component implements OnInit {
 
   async withdrawETH () {
     try {
-      const provider = new ethers.providers.Web3Provider(window.ethereum)
-      const signer = provider.getSigner()
-
-      const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
       const withdrawalAmount = this.inputAmount.toString()
-      const transaction = await contract.withdraw(
-        ethers.utils.parseEther(withdrawalAmount)
+      const transaction = await this.sendBankTransaction(async (contract) =>
+        await contract.populateTransaction.withdraw(
+          ethers.utils.parseEther(withdrawalAmount)
+        )
       )
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const txConfirmation = await transaction.wait()
       this.getUserEthBalance()
     } catch (error) {
       this.errorMessage = error.message
+    }
+  }
+
+  // The wallet can switch networks at any moment, so the chain is checked right before
+  // signing and the transaction carries the Sepolia chain id for the wallet to enforce.
+  private async sendBankTransaction (populate: (contract: ethers.Contract) => Promise<ethers.PopulatedTransaction>) {
+    await this.requireSepolia()
+    const provider = new ethers.providers.Web3Provider(window.ethereum, SepoliaChainId)
+    const signer = provider.getSigner()
+    const contract = new ethers.Contract(BankAddress, web3WalletABI, signer)
+    const transaction = await populate(contract)
+    await this.requireSepolia()
+    return await signer.sendTransaction({ ...transaction, chainId: SepoliaChainId })
+  }
+
+  private async requireSepolia () {
+    const chainId = await window.ethereum.request({ method: 'eth_chainId' })
+    if (Number(chainId) !== SepoliaChainId) {
+      this.session = false
+      this.snackBarHelperService.open('PLEASE_CONNECT_TO_SEPOLIA_NETWORK', 'errorBar')
+      throw new Error('Wallet is not connected to the Sepolia test network')
     }
   }
 
@@ -155,7 +174,7 @@ export class WalletWeb3Component implements OnInit {
           }
         ]
       })
-      const targetChainId = '11155111'
+      const targetChainId = String(SepoliaChainId)
       const currentChainId = String(provider.chain?.id)
 
       if (provider && currentChainId !== targetChainId) {
