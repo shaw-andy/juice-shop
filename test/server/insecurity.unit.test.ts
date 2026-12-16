@@ -336,6 +336,16 @@ void describe('insecurity', () => {
       assert.ok(nextCalled)
     })
 
+    void it('updateAuthenticatedUsers re-issues the session cookie as Secure', async () => {
+      const token = security.authorize({ data: { id: 1 } })
+      const cookie = await new Promise<{ name: string, value: string, options: any }>((resolve) => {
+        const res = { cookie: (name: string, value: string, options: any) => { resolve({ name, value, options }) } } as any
+        security.updateAuthenticatedUsers()({ cookies: { token }, headers: {} } as any, res, () => {})
+      })
+      assert.equal(cookie.name, 'token')
+      assert.equal(cookie.options?.secure, true)
+    })
+
     void it('isAuthorized returns a middleware', () => {
       assert.equal(typeof security.isAuthorized(), 'function')
     })
