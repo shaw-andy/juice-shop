@@ -4,7 +4,7 @@ on:
     tags:
       - v*
 env:
-  CYCLONEDX_NPM_VERSION: '^2.0.0||^3.0.0||^4.0.0'   # keep in sync with package.json
+  CYCLONEDX_NPM_VERSION: '4.2.1'                    # keep in sync with package.json
   TYPESCRIPT_VERSION: '^6.0.3'                      # keep in sync with package.json
 jobs:
   create-release:
@@ -52,7 +52,7 @@ jobs:
       - name: "Install CLI tools"
         run: |
           npm install -g typescript@${{ env.TYPESCRIPT_VERSION }}
-          npm install -g @cyclonedx/cyclonedx-npm@${{ env.CYCLONEDX_NPM_VERSION }}
+          npm install -g --ignore-scripts "@cyclonedx/cyclonedx-npm@${CYCLONEDX_NPM_VERSION}"
           npm install -g archiver
       - name: "Set packaging options"
         run: |
