@@ -176,6 +176,24 @@ describe('ContactComponent', () => {
         expect(component.authorControl.value).toBe('anonymous')
     })
 
+    it('does not put the signed-in customer email into the feedback comment that is saved', () => {
+        const email = 'ada.lovelace@example.test'
+        userService.whoAmI.mockReturnValue(of({ id: 42, email }))
+        component.ngOnInit()
+        component.captchaId = 1
+        component.captchaControl.setValue('1')
+        component.feedbackControl.setValue('Fresh juice')
+        component.rating = 3
+        component.userIdControl.setValue(42)
+        component.save()
+        expect(feedbackService.save).toHaveBeenCalled()
+        const saved = feedbackService.save.mock.calls.at(-1)[0]
+        const comment = String(saved.comment)
+        expect(comment).toContain('Fresh juice')
+        expect(comment.includes(email)).toBe(false)
+        expect(comment.includes(email.slice(3))).toBe(false)
+    })
+
     it('should populate the feedback object and send it via the feedback service on saving', () => {
         component.captchaId = 2
         component.captchaControl.setValue('2')
