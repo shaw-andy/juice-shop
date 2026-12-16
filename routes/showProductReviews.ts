@@ -25,6 +25,8 @@ global.sleep = (time: number) => {
   }
 }
 
+const reviewPageSize = 20
+
 export function showProductReviews () {
   return (req: Request, res: Response, next: NextFunction) => {
     // Truncate id to avoid unintentional RCE
@@ -33,7 +35,11 @@ export function showProductReviews () {
     // Measure how long the query takes, to check if there was a nosql dos attack
     const t0 = new Date().getTime()
 
-    db.reviewsCollection.find({ $where: 'this.product == ' + id }).then((reviews: Review[]) => {
+    const reviewsQuery: Promise<Review[]> = typeof id === 'string' && !/^\d+$/.test(id)
+      ? db.reviewsCollection.find({ $where: 'this.product == ' + id }).limit(reviewPageSize)
+      : db.findReviewsByProduct(id, reviewPageSize)
+
+    reviewsQuery.then((reviews: Review[]) => {
       const t1 = new Date().getTime()
       challengeUtils.solveIf(challenges.noSqlCommandChallenge, () => { return (t1 - t0) > 2000 })
       const user = security.authenticatedUsers.from(req)

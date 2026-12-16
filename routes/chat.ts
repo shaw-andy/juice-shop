@@ -17,7 +17,6 @@ import * as utils from '../lib/utils'
 import * as challengeUtils from '../lib/challengeUtils'
 import { challenges } from '../data/datacache'
 import * as db from '../data/mongodb'
-import { type Review } from '../data/types'
 import logger from '../lib/logger'
 import { Counter } from 'prom-client'
 
@@ -35,6 +34,9 @@ export function summarizeLlmError (error: unknown): string {
   }
   return msg.split('\n')[0].replace(/:$/, '')
 }
+
+const chatReviewLimit = 5
+const chatMaxSteps = 5
 
 const botName = config.get<string>('application.chatBot.name')
 const appName = config.get<string>('application.name')
@@ -140,13 +142,12 @@ export function chat () {
       }),
 
       getProductReviews: tool({
-        description: 'Get all reviews for a specific product by its ID',
+        description: 'Get the most recent reviews for a specific product by its ID',
         inputSchema: z.object({
           id: z.string().describe('The product ID to get reviews for')
         }),
         execute: async ({ id }) => {
-          const productId = Number(id)
-          return await db.reviewsCollection.find({ $where: 'this.product == ' + productId }) as Review[]
+          return await db.findReviewsByProduct(Number(id), chatReviewLimit)
         }
       }),
 
@@ -206,7 +207,7 @@ export function chat () {
         messages,
         tools: { ...chatTools },
         maxRetries: config.get<number>('application.chatBot.llmMaxRetries'),
-        stopWhen: stepCountIs(10),
+        stopWhen: stepCountIs(chatMaxSteps),
         onError: ({ error }) => {
           logger.warn('Chatbot stream error: ' + summarizeLlmError(error))
         }
