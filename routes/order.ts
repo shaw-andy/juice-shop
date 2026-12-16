@@ -10,7 +10,7 @@ import { type Request, type Response, type NextFunction } from 'express'
 
 import { challenges, products } from '../data/datacache'
 import * as challengeUtils from '../lib/challengeUtils'
-import { BasketItemModel } from '../models/basketitem'
+import { BasketItemModel, isValidBasketQuantity } from '../models/basketitem'
 import { DeliveryModel } from '../models/delivery'
 import { QuantityModel } from '../models/quantity'
 import { ProductModel } from '../models/product'
@@ -35,6 +35,10 @@ export function placeOrder () {
     BasketModel.findOne({ where: { id }, include: [{ model: ProductModel, paranoid: false, as: 'Products' }] })
       .then(async (basket: BasketModel | null) => {
         if (basket != null) {
+          if ((basket.Products ?? []).some(({ BasketItem }) => BasketItem != null && !isValidBasketQuantity(BasketItem.quantity))) {
+            next(new Error('Invalid basket item quantity.'))
+            return
+          }
           const customer = security.authenticatedUsers.from(req)
           const email = customer ? customer.data ? customer.data.email : '' : ''
           const orderId = security.hash(email).slice(0, 4) + '-' + utils.randomHexString(16)
@@ -141,13 +145,19 @@ export function placeOrder () {
           doc.moveDown()
           doc.font('Times-Roman').fontSize(15).text(req.__('Thank you for your order!'))
 
+          if (totalPrice < 0 || totalPoints < 0) {
+            next(new Error('Invalid order total.'))
+            return
+          }
           challengeUtils.solveIf(challenges.negativeOrderChallenge, () => { return totalPrice < 0 })
 
           if (req.body.UserId) {
             if (req.body.orderDetails && req.body.orderDetails.paymentId === 'wallet') {
               const wallet = await WalletModel.findOne({ where: { UserId: req.body.UserId } })
               if ((wallet != null) && wallet.balance >= totalPrice) {
-                await WalletModel.decrement({ balance: totalPrice }, { where: { UserId: req.body.UserId } })
+                if (totalPrice > 0) {
+                  await WalletModel.decrement({ balance: totalPrice }, { where: { UserId: req.body.UserId } })
+                }
               } else {
                 next(new Error('Insufficient wallet balance.'))
                 return
