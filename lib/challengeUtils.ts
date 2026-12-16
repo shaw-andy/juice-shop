@@ -1,4 +1,5 @@
 import config from 'config'
+import { randomUUID } from 'node:crypto'
 import { Op } from 'sequelize'
 import colors from 'colors/safe'
 import { type Server } from 'socket.io'
@@ -60,6 +61,7 @@ export const sendNotification = function (challenge: ChallengeModel, isRestore: 
   }
 
   const notification = {
+    id: randomUUID(),
     key: challenge.key,
     name: challenge.name,
     challenge: challenge.name + ' (' + entities.decode(sanitizeHtml(challenge.description, { allowedTags: [], allowedAttributes: {} })) + ')',

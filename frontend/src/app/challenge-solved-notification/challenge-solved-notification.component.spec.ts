@@ -348,6 +348,7 @@ describe('ChallengeSolvedNotificationComponent', () => {
             }
             socketIoService.socket.mockReturnValue(socket)
             challengeService.continueCode.mockReturnValue(of('CODE'))
+            localStorage.removeItem('receivedChallengeNotifications')
         })
 
         it('should ignore socket messages without a challenge field', () => {
@@ -360,14 +361,14 @@ describe('ChallengeSolvedNotificationComponent', () => {
             expect(socket.emit).not.toHaveBeenCalled()
         })
 
-        it('should not show a notification for hidden challenges but still emit and save progress', () => {
+        it('should not show a notification for hidden challenges but still save progress', () => {
             component.ngOnInit()
             const showSpy = vi.spyOn(component, 'showNotification')
             const saveSpy = vi.spyOn(component, 'saveProgress').mockImplementation(() => { })
-            onCallback({ challenge: 'X', hidden: true, isRestore: false, flag: 'F', key: 'k' })
+            onCallback({ id: 'n1', challenge: 'X', hidden: true, isRestore: false, flag: 'F', key: 'k' })
             expect(showSpy).not.toHaveBeenCalled()
             expect(saveSpy).toHaveBeenCalled()
-            expect(socket.emit).toHaveBeenCalledWith('notification received', 'F')
+            expect(component.wasAlreadyReceived('n1')).toBe(true)
         })
 
         it('should not save progress when the challenge is being restored', () => {
@@ -375,7 +376,31 @@ describe('ChallengeSolvedNotificationComponent', () => {
             const saveSpy = vi.spyOn(component, 'saveProgress').mockImplementation(() => { })
             onCallback({ challenge: 'X', hidden: true, isRestore: true, flag: 'F', key: 'k' })
             expect(saveSpy).not.toHaveBeenCalled()
-            expect(socket.emit).toHaveBeenCalledWith('notification received', 'F')
+        })
+
+        it('should not acknowledge notifications to the server', () => {
+            component.ngOnInit()
+            vi.spyOn(component, 'showNotification').mockImplementation(() => { })
+            vi.spyOn(component, 'saveProgress').mockImplementation(() => { })
+            onCallback({ id: 'n1', challenge: 'X', hidden: false, isRestore: true, flag: 'F', key: 'k' })
+            expect(socket.emit).not.toHaveBeenCalled()
+        })
+
+        it('should ignore a replayed notification this browser already received', () => {
+            component.ngOnInit()
+            const showSpy = vi.spyOn(component, 'showNotification').mockImplementation(() => { })
+            const saveSpy = vi.spyOn(component, 'saveProgress').mockImplementation(() => { })
+            onCallback({ id: 'n1', challenge: 'X', hidden: false, isRestore: false, flag: 'F', key: 'k' })
+            onCallback({ id: 'n1', challenge: 'X', hidden: false, isRestore: false, flag: 'F', key: 'k' })
+            expect(showSpy).toHaveBeenCalledTimes(1)
+            expect(saveSpy).toHaveBeenCalledTimes(1)
+        })
+
+        it('should treat corrupt stored notification ids as none received', () => {
+            localStorage.setItem('receivedChallengeNotifications', '{not json')
+            expect(component.wasAlreadyReceived('n1')).toBe(false)
+            component.markAsReceived('n1')
+            expect(component.wasAlreadyReceived('n1')).toBe(true)
         })
 
         it('should show notification and save progress for a visible, non-restored challenge', () => {

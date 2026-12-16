@@ -20,6 +20,7 @@ export const basketItems: Record<string, BasketItemModel> = {}
 export const complaints: Record<string, ComplaintModel> = {}
 
 export interface Notification {
+  id: string
   key: string
   name: string
   challenge: string

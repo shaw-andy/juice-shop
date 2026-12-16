@@ -29,13 +29,6 @@ const registerWebsocketEvents = (server: any) => {
       socket.emit('challenge solved', notification)
     })
 
-    socket.on('notification received', (data: any) => {
-      const i = notifications.findIndex(({ flag }: any) => flag === data)
-      if (i > -1) {
-        notifications.splice(i, 1)
-      }
-    })
-
     socket.on('verifyLocalXssChallenge', (data: any) => {
       challengeUtils.solveIf(challenges.localXssChallenge, () => { return data?.includes('<iframe src="javascript:alert(`xss`)">') ?? false })
       challengeUtils.solveIf(challenges.xssBonusChallenge, () => { return data?.includes(config.get('challenges.xssBonusPayload')) ?? false })
