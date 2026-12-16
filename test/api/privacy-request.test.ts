@@ -8,14 +8,20 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
-import * as security from '../../lib/insecurity'
+import { login } from './helpers/auth'
+import { PrivacyRequestModel } from '../../models/privacyRequests'
+import { UserModel } from '../../models/user'
 
 let app: Express
-const authHeader = { Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' }
+let authHeader: { Authorization: string, 'content-type': string }
+let userId: number
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+  const { token } = await login(app, { email: 'jim@juice-sh.op', password: 'ncc-1701' })
+  authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+  userId = (await UserModel.findOne({ where: { email: 'jim@juice-sh.op' } }))!.id
 }, { timeout: 60000 })
 
 void describe('/api/PrivacyRequests', () => {
@@ -32,6 +38,8 @@ void describe('/api/PrivacyRequests', () => {
     assert.equal(typeof res.body.data.id, 'number')
     assert.equal(typeof res.body.data.createdAt, 'string')
     assert.equal(typeof res.body.data.updatedAt, 'string')
+    const created = await PrivacyRequestModel.findByPk(res.body.data.id)
+    assert.equal(created?.UserId, userId)
   })
 
   void it('GET all privacy requests is forbidden via public API', async () => {
