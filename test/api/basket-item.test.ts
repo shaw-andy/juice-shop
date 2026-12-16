@@ -154,20 +154,36 @@ void describe('/api/BasketItems/:id', () => {
     assert.deepEqual(res.body.errors, [{ field: 'BasketId', message: '`BasketId` cannot be updated due `noUpdate` constraint' }])
   })
 
-  void it('PUT update basket ID of basket item without basket ID', async () => {
+  void it('POST new basket item without basket ID is placed into own basket and cannot be moved', async () => {
     const createRes = await request(app)
       .post('/api/BasketItems')
       .set(authHeader)
-      .send({ ProductId: 8, quantity: 8 })
+      .send({ ProductId: 5, quantity: 1 })
     assert.equal(createRes.status, 200)
-    assert.equal(createRes.body.data.BasketId, undefined)
+    assert.equal(createRes.body.data.BasketId, 2)
 
     const res = await request(app)
       .put('/api/BasketItems/' + createRes.body.data.id)
       .set(authHeader)
       .send({ BasketId: 3 })
+    assert.equal(res.status, 400)
+  })
+
+  void it('POST new basket item with a later duplicate basket ID of another user is forbidden', async () => {
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send('{"ProductId":11,"BasketId":2,"quantity":1,"BasketId":3}')
+    assert.equal(res.status, 401)
+  })
+
+  void it('POST new basket item ignores nested basket IDs', async () => {
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send(JSON.stringify({ ProductId: 7, BasketId: 2, quantity: 1, nested: { BasketId: 3 } }))
     assert.equal(res.status, 200)
-    assert.equal(res.body.data.BasketId, 3)
+    assert.equal(res.body.data.BasketId, 2)
   })
 
   void it('PUT update product ID of basket item is forbidden', async () => {
