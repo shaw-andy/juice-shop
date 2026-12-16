@@ -18,7 +18,11 @@ import { firstValueFrom } from 'rxjs'
 import { SnackBarHelperService } from '../Services/snack-bar-helper.service'
 import { Router } from '@angular/router'
 
+const RECEIVED_NOTIFICATIONS_KEY = 'receivedChallengeNotifications'
+const MAX_RECEIVED_NOTIFICATIONS = 500
+
 interface ChallengeSolvedMessage {
+  id?: string
   challenge: string
   hidden?: any
   isRestore?: any
@@ -65,6 +69,9 @@ export class ChallengeSolvedNotificationComponent implements OnInit {
     this.ngZone.runOutsideAngular(() => {
       this.io.socket().on('challenge solved', (data: ChallengeSolvedMessage) => {
         if (data?.challenge) {
+          if (this.wasAlreadyReceived(data.id)) {
+            return
+          }
           if (!data.hidden) {
             this.showNotification(data)
           }
@@ -76,7 +83,7 @@ export class ChallengeSolvedNotificationComponent implements OnInit {
               })
             }
           }
-          this.io.socket().emit('notification received', data.flag)
+          this.markAsReceived(data.id)
         }
       })
     })
@@ -105,6 +112,28 @@ export class ChallengeSolvedNotificationComponent implements OnInit {
         }
       }
     })
+  }
+
+  private receivedNotificationIds (): string[] {
+    try {
+      const ids = JSON.parse(localStorage.getItem(RECEIVED_NOTIFICATIONS_KEY) ?? '[]')
+      return Array.isArray(ids) ? ids : []
+    } catch {
+      return []
+    }
+  }
+
+  wasAlreadyReceived (id?: string): boolean {
+    return !!id && this.receivedNotificationIds().includes(id)
+  }
+
+  markAsReceived (id?: string) {
+    if (!id) {
+      return
+    }
+    const ids = this.receivedNotificationIds()
+    ids.push(id)
+    localStorage.setItem(RECEIVED_NOTIFICATIONS_KEY, JSON.stringify(ids.slice(-MAX_RECEIVED_NOTIFICATIONS)))
   }
 
   closeNotification (index: number, shiftKey = false) {
