@@ -22,6 +22,14 @@ InferCreationAttributes<BasketItem>
   declare quantity: number
 }
 
+const isValidBasketQuantity = (quantity: unknown) => {
+  if (typeof quantity !== 'number' && typeof quantity !== 'string') {
+    return false
+  }
+  const value = Number(quantity)
+  return Number.isSafeInteger(value) && value >= 1
+}
+
 const BasketItemModelInit = (sequelize: Sequelize) => {
   BasketItem.init(
     {
@@ -36,7 +44,14 @@ const BasketItemModelInit = (sequelize: Sequelize) => {
         primaryKey: true,
         autoIncrement: true
       },
-      quantity: DataTypes.INTEGER
+      quantity: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        validate: {
+          isInt: true,
+          min: 1
+        }
+      }
     },
     {
       tableName: 'BasketItems',
@@ -45,4 +60,4 @@ const BasketItemModelInit = (sequelize: Sequelize) => {
   )
 }
 
-export { BasketItem as BasketItemModel, BasketItemModelInit }
+export { BasketItem as BasketItemModel, BasketItemModelInit, isValidBasketQuantity }
