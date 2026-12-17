@@ -13,6 +13,14 @@ import { UserModel } from '../models/user'
 import { CardModel } from '../models/card'
 import * as utils from '../lib/utils'
 
+// JWT payloads are only signed, not encrypted, so credentials such as password and totpSecret must never be added here
+const tokenClaims = ['id', 'username', 'email', 'role', 'deluxeToken', 'lastLoginIp', 'profileImage', 'isActive', 'createdAt', 'updatedAt', 'deletedAt'] as const
+
+function tokenClaimsOf (user: UserModel) {
+  const plainUser: Record<string, unknown> = user.get({ plain: true })
+  return Object.fromEntries(tokenClaims.map((claim) => [claim, plainUser[claim]]))
+}
+
 export function upgradeToDeluxe () {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -45,7 +53,7 @@ export function upgradeToDeluxe () {
           return security.verify(utils.jwtFrom(req)) && req.body.paymentMode !== 'wallet' && req.body.paymentMode !== 'card'
         })
         const userWithStatus = utils.queryResultToJson(updatedUser)
-        const updatedToken = security.authorize(userWithStatus)
+        const updatedToken = security.authorize(utils.queryResultToJson(tokenClaimsOf(updatedUser)))
         security.authenticatedUsers.put(updatedToken, userWithStatus)
         res.status(200).json({ status: 'success', data: { confirmation: 'Congratulations! You are now a deluxe member!', token: updatedToken } })
       } catch (error) {
