@@ -10,6 +10,8 @@ import type { Express } from 'express'
 import config from 'config'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { WalletModel } from '../../models/wallet'
+import { UserModel } from '../../models/user'
 
 let app: Express
 
@@ -120,6 +122,57 @@ void describe('/rest/deluxe-membership', () => {
 
     assert.equal(res.status, 200)
     assert.equal(res.body.status, 'success')
+  })
+
+  void it('POST wallet upgrade does not grant deluxe when the customer has no wallet', async () => {
+    const email = `nowallet${Date.now()}@${config.get<string>('application.domain')}`
+    const password = 'password'
+    const userRes = await request(app)
+      .post('/api/Users')
+      .send({ email, password, passwordRepeat: password })
+
+    assert.equal(userRes.status, 201)
+    const userId = userRes.body.data.id
+
+    const { token } = await login(app, { email, password })
+    await WalletModel.destroy({ where: { UserId: userId } })
+
+    const res = await request(app)
+      .post('/rest/deluxe-membership')
+      .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
+      .send({ paymentMode: 'wallet' })
+
+    assert.equal(res.status, 400)
+    assert.equal(res.body.error, 'Insuffienct funds in Wallet')
+    const user = await UserModel.findByPk(userId)
+    assert.equal(user?.role, 'customer')
+  })
+
+  void it('POST wallet upgrade charges a funded wallet', async () => {
+    const email = `morty@${config.get<string>('application.domain')}`
+    const { token } = await login(app, {
+      email,
+      password: 'focusOnScienceMorty!focusOnScience'
+    })
+    const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+    const before = await request(app)
+      .get('/rest/wallet/balance')
+      .set(authHeader)
+    assert.equal(before.status, 200)
+    const balanceBefore = before.body.data
+
+    const res = await request(app)
+      .post('/rest/deluxe-membership')
+      .set(authHeader)
+      .send({ paymentMode: 'wallet' })
+
+    assert.equal(res.status, 200)
+    assert.equal(res.body.status, 'success')
+    const after = await request(app)
+      .get('/rest/wallet/balance')
+      .set(authHeader)
+    assert.equal(after.status, 200)
+    assert.equal(after.body.data, balanceBefore - 49)
   })
 
   void it('POST upgrade deluxe membership fails for customers with insufficient wallet balance', async () => {
