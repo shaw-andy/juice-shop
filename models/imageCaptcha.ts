@@ -38,6 +38,7 @@ const ImageCaptchaModelInit = (sequelize: Sequelize) => {
     },
     {
       tableName: 'ImageCaptchas',
+      indexes: [{ fields: ['UserId'] }, { fields: ['createdAt'] }],
       sequelize
     }
   )
