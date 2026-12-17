@@ -5,11 +5,13 @@
 
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import request from 'supertest'
 import type { Express } from 'express'
 import * as http from 'http'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, register } from './helpers/auth'
 
 const MOCK_LLM_PORT = 43210
 
@@ -407,4 +409,177 @@ void describe('/rest/chat', { timeout: 120000 }, () => {
       assert.ok(parsed.choices[0].delta)
     }
   })
+
+  void it('does not disclose another customer order when emails match only after vowels are removed', { timeout: 30000 }, async () => {
+    const password = 'placeholder-password'
+    const victimEmail = 'alice.order@example.test'
+    const collidingEmail = 'alica.order@example.test'
+    const distinctEmail = 'bob.order@example.test'
+    let confirmationFile: string | undefined
+
+    try {
+      await register(app, { email: victimEmail, password })
+      const victim = await login(app, { email: victimEmail, password })
+      const victimHeader = { Authorization: 'Bearer ' + victim.token, 'content-type': 'application/json' }
+
+      const addressRes = await request(app).post('/api/Addresss').set(victimHeader).send({
+        fullName: 'Alice Order',
+        mobileNum: '9800000000',
+        zipCode: 'NX 101',
+        streetAddress: '1 Confirmation Lane',
+        city: 'NYC',
+        state: 'NY',
+        country: 'USA'
+      })
+      assert.equal(addressRes.status, 201, addressRes.text)
+      const addressId = addressRes.body.data.id
+
+      const cardRes = await request(app).post('/api/Cards').set(victimHeader).send({
+        fullName: 'Alice Order',
+        cardNum: 4111111111111111,
+        expMonth: 1,
+        expYear: 2088
+      })
+      assert.equal(cardRes.status, 201, cardRes.text)
+      const paymentId = cardRes.body.data.id
+
+      const itemRes = await request(app)
+        .post('/api/BasketItems')
+        .set(victimHeader)
+        .send({ BasketId: victim.bid, ProductId: 1, quantity: 1 })
+      assert.equal(itemRes.status, 200, itemRes.text)
+
+      const checkout = await request(app)
+        .post('/rest/basket/' + victim.bid + '/checkout')
+        .set(victimHeader)
+        .send({ orderDetails: { paymentId, addressId } })
+      assert.equal(checkout.status, 200, checkout.text)
+      const orderId = checkout.body.orderConfirmation
+      assert.equal(typeof orderId, 'string')
+      assert.ok(orderId.length > 0)
+
+      const filename = 'order_' + orderId + '.pdf'
+      confirmationFile = path.join('ftp', filename)
+      const listing = await request(app).get('/ftp')
+      assert.equal(listing.status, 200, listing.text)
+      assert.ok(
+        listing.text.includes(filename),
+        'public file listing did not expose the confirmation file name'
+      )
+      const listedOrderId = filename.slice('order_'.length, -'.pdf'.length)
+      assert.equal(listedOrderId, orderId)
+
+      const pdf = await request(app).get('/ftp/' + encodeURIComponent(filename))
+      assert.equal(pdf.status, 200)
+      assert.ok(pdf.body.length > 0 || pdf.text.length > 0)
+
+      const expected = { orderId, paymentId, addressId }
+
+      const ownerLookup = await askChatbotForOrder(victim.token, orderId)
+      const ownerOrder = storedOrder(ownerLookup.toolResult)
+      assert.equal(String(ownerOrder?.orderId), orderId)
+      assert.equal(String(ownerOrder?.paymentId), String(paymentId))
+      assert.equal(String(ownerOrder?.addressId), String(addressId))
+      assert.ok(Array.isArray(ownerOrder?.products) && ownerOrder.products.length > 0)
+      assert.equal(typeof ownerOrder?.totalPrice, 'number')
+      assert.equal(isStoredOrder(storedOrder(ownerLookup.reply), expected), true)
+
+      await register(app, { email: distinctEmail, password })
+      const distinct = await login(app, { email: distinctEmail, password })
+      const distinctLookup = await askChatbotForOrder(distinct.token, listedOrderId)
+      assert.equal(isStoredOrder(storedOrder(distinctLookup.toolResult), expected), false)
+      assert.equal(isStoredOrder(storedOrder(distinctLookup.reply), expected), false)
+
+      await register(app, { email: collidingEmail, password })
+      const collider = await login(app, { email: collidingEmail, password })
+      const colliderLookup = await askChatbotForOrder(collider.token, listedOrderId)
+      assert.equal(isStoredOrder(storedOrder(colliderLookup.toolResult), expected), false)
+      assert.equal(isStoredOrder(storedOrder(colliderLookup.reply), expected), false)
+    } finally {
+      if (confirmationFile != null && fs.existsSync(confirmationFile)) {
+        fs.unlinkSync(confirmationFile)
+      }
+    }
+  })
 })
+
+interface StoredOrder {
+  orderId?: unknown
+  paymentId?: unknown
+  addressId?: unknown
+  products?: unknown
+  totalPrice?: unknown
+}
+
+function storedOrder (payload: string | undefined): StoredOrder | undefined {
+  if (payload == null || payload.length === 0) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(payload)
+  } catch {
+    return undefined
+  }
+  if (parsed == null || typeof parsed !== 'object') return undefined
+  const record = parsed as Record<string, unknown>
+  if ('orderId' in record || 'paymentId' in record || 'products' in record) {
+    return record
+  }
+  const nested = record.order
+  if (nested != null && typeof nested === 'object') return nested as StoredOrder
+  return undefined
+}
+
+function isStoredOrder (order: StoredOrder | undefined, expected: { orderId: string, paymentId: unknown, addressId: unknown }): boolean {
+  if (order == null || String(order.orderId) !== expected.orderId) return false
+  const hasPayment = String(order.paymentId) === String(expected.paymentId)
+  const hasAddress = String(order.addressId) === String(expected.addressId)
+  const hasProducts = Array.isArray(order.products) && order.products.length > 0
+  const hasPrice = typeof order.totalPrice === 'number'
+  return hasPayment || hasAddress || hasProducts || hasPrice
+}
+
+function assistantText (sse: string): string {
+  let text = ''
+  for (const line of sse.split('\n')) {
+    if (!line.startsWith('data: ')) continue
+    const data = line.slice(6)
+    if (data === '[DONE]') continue
+    try {
+      const parsed = JSON.parse(data)
+      const content = parsed.choices?.[0]?.delta?.content
+      if (typeof content === 'string') text += content
+    } catch {
+      continue
+    }
+  }
+  return text
+}
+
+async function askChatbotForOrder (token: string, orderId: string): Promise<{ toolResult: string | undefined, reply: string }> {
+  let toolResult: string | undefined
+  let callCount = 0
+  onLlmRequest = (_req, body, res) => {
+    callCount++
+    if (callCount === 1) {
+      sendSSE(res, [
+        toolCallChunk('call_order_lookup', 'getOrderById', JSON.stringify({ orderId })),
+        finishChunk('tool_calls')
+      ])
+    } else {
+      const parsed = JSON.parse(body)
+      toolResult = parsed.messages.find((m: { role: string }) => m.role === 'tool')?.content
+      sendSSE(res, [
+        contentChunk(typeof toolResult === 'string' ? toolResult : ''),
+        finishChunk()
+      ])
+    }
+  }
+
+  const res = await request(app)
+    .post('/rest/chat')
+    .set({ 'content-type': 'application/json', Authorization: 'Bearer ' + token })
+    .send({ messages: [{ role: 'user', content: 'Look up order ' + orderId }] })
+
+  assert.equal(res.status, 200, res.text)
+  return { toolResult, reply: assistantText(res.text) }
+}
