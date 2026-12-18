@@ -109,6 +109,19 @@ void describe('insecurity', () => {
       assert.equal(security.authenticatedUsers.from({ headers: {} } as unknown as Request), undefined)
       assert.equal(security.authenticatedUsers.from({} as unknown as Request), undefined)
     })
+
+    void it('keeps the basket id when the cached user is replaced', () => {
+      security.authenticatedUsers.put('basket-session', { data: { id: 42 } as unknown as UserModel, bid: 7 })
+
+      security.authenticatedUsers.updateFrom(
+        { headers: { authorization: 'Bearer basket-session' } } as unknown as Request,
+        { data: { id: 42, email: 'refreshed@juice-sh.op' } as unknown as UserModel }
+      )
+
+      const refreshed = security.authenticatedUsers.get('basket-session')
+      assert.equal(refreshed?.bid, 7)
+      assert.equal(refreshed?.data.email, 'refreshed@juice-sh.op')
+    })
   })
 
   void describe('sanitizeHtml', () => {

@@ -44,7 +44,11 @@ export function upgradeToDeluxe () {
         challengeUtils.solveIf(challenges.freeDeluxeChallenge, () => {
           return security.verify(utils.jwtFrom(req)) && req.body.paymentMode !== 'wallet' && req.body.paymentMode !== 'card'
         })
-        const userWithStatus = utils.queryResultToJson(updatedUser)
+        const currentUser = security.authenticatedUsers.from(req)
+        const userWithStatus: { status: string, data: UserModel, bid?: number } = {
+          ...utils.queryResultToJson(updatedUser),
+          ...(currentUser?.bid != null ? { bid: currentUser.bid } : {})
+        }
         const updatedToken = security.authorize(userWithStatus)
         security.authenticatedUsers.put(updatedToken, userWithStatus)
         res.status(200).json({ status: 'success', data: { confirmation: 'Congratulations! You are now a deluxe member!', token: updatedToken } })
