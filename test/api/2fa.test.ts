@@ -176,13 +176,13 @@ void describe('/rest/2fa/status', () => {
 })
 
 void describe('/rest/2fa/setup', () => {
-  void it('POST should be able to setup 2fa for accounts without 2fa enabled', async () => {
+  void it('POST should set up 2fa without dropping the basket from the session', async () => {
     const email = 'fooooo1@bar.com'
     const password = '123456'
     const secret = 'KDR5FXSOLNV6A5UAQYCKROSJZF7SVML7'
 
     await register(app, { email, password })
-    const { token } = await login(app, { email, password })
+    const { token, bid } = await login(app, { email, password })
 
     const setupRes = await request(app)
       .post('/rest/2fa/setup')
@@ -200,6 +200,16 @@ void describe('/rest/2fa/setup', () => {
       })
 
     assert.equal(setupRes.status, 200)
+
+    const basketRes = await request(app)
+      .post('/api/BasketItems')
+      .set({
+        Authorization: 'Bearer ' + token,
+        'content-type': 'application/json'
+      })
+      .send({ BasketId: bid, ProductId: 2, quantity: 1 })
+
+    assert.equal(basketRes.status, 200)
 
     const statusRes = await getStatus(token)
 

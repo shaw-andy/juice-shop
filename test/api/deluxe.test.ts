@@ -8,8 +8,9 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import config from 'config'
+import { CardModel } from '../../models/card'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, register } from './helpers/auth'
 
 let app: Express
 
@@ -211,5 +212,35 @@ void describe('/rest/deluxe-membership', () => {
 
     assert.equal(res.status, 400)
     assert.equal(res.body.error, 'Something went wrong. Please try again!')
+  })
+
+  void it('POST deluxe upgrade keeps the basket id on the new session token', async () => {
+    const email = 'deluxe-basket@juice-sh.op'
+    const password = 'basket-keeps-bid'
+    const registered = await register(app, { email, password })
+    const userId = registered.body.data.id
+    const card = await CardModel.create({
+      UserId: userId,
+      fullName: 'Deluxe Basket',
+      cardNum: 4111111111111111,
+      expMonth: 12,
+      expYear: 2081
+    })
+    const { token, bid } = await login(app, { email, password })
+
+    const upgrade = await request(app)
+      .post('/rest/deluxe-membership')
+      .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
+      .send({ paymentMode: 'card', paymentId: card.id })
+
+    assert.equal(upgrade.status, 200)
+    assert.equal(typeof upgrade.body.data.token, 'string')
+
+    const basket = await request(app)
+      .post('/api/BasketItems')
+      .set({ Authorization: 'Bearer ' + upgrade.body.data.token, 'content-type': 'application/json' })
+      .send({ BasketId: bid, ProductId: 2, quantity: 1 })
+
+    assert.equal(basket.status, 200)
   })
 })
