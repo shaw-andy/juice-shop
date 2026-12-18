@@ -492,6 +492,8 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
     security.isAuthorized(),
     utils.asyncHandler(twoFactorAuth.disable)
   )
+  /* Feedback and complaint challenges are verified once when a row is saved or deleted */
+  verify.registerDatabaseRelatedChallengeHooks()
   /* Verifying DB related challenges can be postponed until the next request for challenges is coming via finale */
   app.use(verify.databaseRelatedChallenges())
 

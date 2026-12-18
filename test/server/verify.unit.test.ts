@@ -13,6 +13,8 @@ import * as security from '../../lib/insecurity'
 import { type UserModel } from '@juice-shop/models/user'
 import * as verify from '../../routes/verify'
 import { isWindows } from '../../lib/utils'
+import { FeedbackModel } from '../../models/feedback'
+import { ComplaintModel } from '../../models/complaint'
 
 void describe('verify', () => {
   let req: any
@@ -270,6 +272,70 @@ void describe('verify', () => {
 
         assert.equal(challenges.changeProductChallenge.solved, false)
       })
+    })
+
+    void it('does not query feedback or complaints on the request path', () => {
+      challenges.feedbackChallenge = { solved: false, save } as unknown as Challenge
+      challenges.weirdCryptoChallenge = { solved: false, save } as unknown as Challenge
+      challenges.systemPromptExtractionChallenge = { solved: false, save } as unknown as Challenge
+      const feedbackQueries = [
+        mock.method(FeedbackModel, 'findAndCountAll'),
+        mock.method(FeedbackModel, 'findAll'),
+        mock.method(FeedbackModel, 'count')
+      ]
+      const complaintQueries = [
+        mock.method(ComplaintModel, 'findAndCountAll'),
+        mock.method(ComplaintModel, 'findAll')
+      ]
+      try {
+        verify.databaseRelatedChallenges()(req, res, next)
+
+        for (const query of [...feedbackQueries, ...complaintQueries]) {
+          assert.equal(query.mock.calls.length, 0)
+        }
+        assert.equal(next.mock.calls.length, 1)
+      } finally {
+        mock.restoreAll()
+      }
+    })
+  })
+
+  void describe('stored feedback and complaint challenges', () => {
+    beforeEach(() => {
+      challenges.weirdCryptoChallenge = { solved: false, save } as unknown as Challenge
+      challenges.knownVulnerableComponentChallenge = { solved: false, save } as unknown as Challenge
+      challenges.hiddenImageChallenge = { solved: false, save } as unknown as Challenge
+    })
+
+    void it('"weirdCryptoChallenge" is solved when a stored feedback comment mentions MD5 in any letter case', () => {
+      void verify.checkStoredFeedbackChallenges('Please stop using MD5 for passwords')
+
+      assert.equal(challenges.weirdCryptoChallenge.solved, true)
+    })
+
+    void it('"knownVulnerableComponentChallenge" requires both component name and version in the same text', () => {
+      void verify.checkStoredFeedbackChallenges('sanitize-html is used here')
+
+      assert.equal(challenges.knownVulnerableComponentChallenge.solved, false)
+
+      void verify.checkStoredFeedbackChallenges('sanitize-html 1.4.2 is used here')
+
+      assert.equal(challenges.knownVulnerableComponentChallenge.solved, true)
+    })
+
+    void it('"hiddenImageChallenge" is solved when a stored complaint mentions Pickle Rick', () => {
+      void verify.checkStoredComplaintChallenges('I turned myself into a pickle, Morty! I\'m Pickle Rick!')
+
+      assert.equal(challenges.hiddenImageChallenge.solved, true)
+    })
+
+    void it('no challenge is solved for empty or unrelated text', () => {
+      void verify.checkStoredFeedbackChallenges(null)
+      void verify.checkStoredComplaintChallenges('Great shop, fast delivery!')
+
+      assert.equal(challenges.weirdCryptoChallenge.solved, false)
+      assert.equal(challenges.knownVulnerableComponentChallenge.solved, false)
+      assert.equal(challenges.hiddenImageChallenge.solved, false)
     })
   })
 

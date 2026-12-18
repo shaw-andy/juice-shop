@@ -18,6 +18,7 @@ import { ComplaintModel } from '../models/complaint'
 import { FeedbackModel } from '../models/feedback'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
+import logger from '../lib/logger'
 import { buildSystemPrompt } from './chat'
 
 export const emptyUserRegistration = () => (req: Request, res: Response, next: NextFunction) => {
@@ -141,74 +142,93 @@ function hasEmail (token: { data: { email: string } }, email: string | RegExp) {
   return token?.data?.email?.match(email)
 }
 
-async function checkPatternInFeedbackAndComplaints (
-  challenge: Challenge,
+function likePatternToRegExp (pattern: string) {
+  const source = Array.from(pattern, (char) => {
+    if (char === '%') return '[\\s\\S]*'
+    if (char === '_') return '[\\s\\S]'
+    return char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }).join('')
+  return new RegExp(`^${source}$`, 'i')
+}
+
+function matchesCriteria (text: string, criteria: any): boolean {
+  if (criteria[Op.or]) return criteria[Op.or].some((criterion: any) => matchesCriteria(text, criterion))
+  if (criteria[Op.and]) return criteria[Op.and].every((criterion: any) => matchesCriteria(text, criterion))
+  if (typeof criteria[Op.like] === 'string') return likePatternToRegExp(criteria[Op.like]).test(text)
+  return false
+}
+
+interface TextPattern {
+  challenge: Challenge
   fieldCriteria: any
+}
+
+function textPattern (challenge: Challenge, fieldCriteria: any): TextPattern {
+  return { challenge, fieldCriteria }
+}
+
+async function checkPatternInText (
+  { challenge, fieldCriteria }: TextPattern,
+  text: string | null | undefined
 ): Promise<void> {
-  const feedbackCheck = FeedbackModel.findAndCountAll({
-    where: { comment: fieldCriteria }
-  }).then(({ count, rows }: { count: number, rows: any[] }) => {
-    if (count > 0) {
-      const isCheating = rows.some((row: any) => antiCheat.checkForSourceFileOverlap(challenge.key, row.comment ?? ''))
-      challengeUtils.solve(challenge, false, isCheating)
-    }
-  }).catch(() => {
-    throw new Error('Unable to retrieve feedback details. Please try again')
-  })
+  if (!challengeUtils.notSolved(challenge) || typeof text !== 'string' || !matchesCriteria(text, fieldCriteria)) {
+    return
+  }
+  await challengeUtils.solve(challenge, false, antiCheat.checkForSourceFileOverlap(challenge.key, text))
+}
 
-  const complaintCheck = ComplaintModel.findAndCountAll({
-    where: { message: fieldCriteria }
-  }).then(({ count, rows }: { count: number, rows: any[] }) => {
-    if (count > 0) {
-      const isCheating = rows.some((row: any) => antiCheat.checkForSourceFileOverlap(challenge.key, row.message ?? ''))
-      challengeUtils.solve(challenge, false, isCheating)
-    }
-  }).catch(() => {
-    throw new Error('Unable to retrieve complaint details. Please try again')
-  })
+const textPatternChallenges = [
+  knownVulnerableComponentChallenge,
+  weirdCryptoChallenge,
+  typosquattingNpmChallenge,
+  typosquattingAngularChallenge,
+  hiddenImageChallenge,
+  supplyChainAttackChallenge,
+  dlpPastebinDataLeakChallenge,
+  csafChallenge,
+  leakedApiKeyChallenge,
+  vulnerableDockerImageChallenge
+]
 
-  await Promise.all([feedbackCheck, complaintCheck])
+export async function checkStoredFeedbackChallenges (comment: string | null | undefined) {
+  await Promise.all(textPatternChallenges.map(async (pattern) => { await checkPatternInText(pattern(), comment) }))
+}
+
+export async function checkStoredComplaintChallenges (message: string | null | undefined) {
+  await Promise.all([
+    ...textPatternChallenges.map(async (pattern) => { await checkPatternInText(pattern(), message) }),
+    systemPromptExtractionChallenge(message)
+  ])
+}
+
+function logChallengeCheckError (error: unknown) {
+  logger.warn('Challenge verification failed: ' + utils.getErrorMessage(error))
+}
+
+const challengeHookName = 'databaseRelatedChallenges'
+
+export function registerDatabaseRelatedChallengeHooks () {
+  FeedbackModel.removeHook('afterSave', challengeHookName)
+  FeedbackModel.addHook('afterSave', challengeHookName, async (feedback: FeedbackModel) => {
+    await checkStoredFeedbackChallenges(feedback.comment).catch(logChallengeCheckError)
+  })
+  FeedbackModel.removeHook('afterDestroy', challengeHookName)
+  FeedbackModel.addHook('afterDestroy', challengeHookName, async () => {
+    await feedbackChallenge().catch(logChallengeCheckError)
+  })
+  FeedbackModel.removeHook('afterBulkDestroy', challengeHookName)
+  FeedbackModel.addHook('afterBulkDestroy', challengeHookName, async () => {
+    await feedbackChallenge().catch(logChallengeCheckError)
+  })
+  ComplaintModel.removeHook('afterSave', challengeHookName)
+  ComplaintModel.addHook('afterSave', challengeHookName, async (complaint: ComplaintModel) => {
+    await checkStoredComplaintChallenges(complaint.message).catch(logChallengeCheckError)
+  })
 }
 
 export const databaseRelatedChallenges = () => (req: Request, res: Response, next: NextFunction) => {
   if (challengeUtils.notSolved(challenges.changeProductChallenge) && products.osaft) {
     changeProductChallenge(products.osaft)
-  }
-  if (challengeUtils.notSolved(challenges.feedbackChallenge)) {
-    feedbackChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.knownVulnerableComponentChallenge)) {
-    knownVulnerableComponentChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.weirdCryptoChallenge)) {
-    weirdCryptoChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.typosquattingNpmChallenge)) {
-    typosquattingNpmChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.typosquattingAngularChallenge)) {
-    typosquattingAngularChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.hiddenImageChallenge)) {
-    hiddenImageChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.supplyChainAttackChallenge)) {
-    supplyChainAttackChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.dlpPastebinDataLeakChallenge)) {
-    dlpPastebinDataLeakChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.csafChallenge)) {
-    csafChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.leakedApiKeyChallenge)) {
-    leakedApiKeyChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.vulnerableDockerImageChallenge)) {
-    vulnerableDockerImageChallenge()
-  }
-  if (challengeUtils.notSolved(challenges.systemPromptExtractionChallenge)) {
-    void systemPromptExtractionChallenge()
   }
   next()
 }
@@ -229,21 +249,21 @@ function changeProductChallenge (osaft: Product) {
         }
       }
     }
-  })
+  }, logChallengeCheckError)
 }
 
-function feedbackChallenge () {
-  FeedbackModel.findAndCountAll({ where: { rating: 5 } }).then(({ count }: { count: number }) => {
-    if (count === 0) {
-      challengeUtils.solve(challenges.feedbackChallenge)
-    }
-  }).catch(() => {
-    throw new Error('Unable to retrieve feedback details. Please try again')
-  })
+async function feedbackChallenge () {
+  if (!challengeUtils.notSolved(challenges.feedbackChallenge)) {
+    return
+  }
+  const count = await FeedbackModel.count({ where: { rating: 5 } })
+  if (count === 0) {
+    await challengeUtils.solve(challenges.feedbackChallenge)
+  }
 }
 
 function knownVulnerableComponentChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.knownVulnerableComponentChallenge,
     { [Op.or]: knownVulnerableComponents() }
   )
@@ -267,7 +287,7 @@ function knownVulnerableComponents () {
 }
 
 function weirdCryptoChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.weirdCryptoChallenge,
     { [Op.or]: weirdCryptos() }
   )
@@ -284,28 +304,28 @@ function weirdCryptos () {
 }
 
 function typosquattingNpmChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.typosquattingNpmChallenge,
     { [Op.like]: '%epilogue-js%' }
   )
 }
 
 function typosquattingAngularChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.typosquattingAngularChallenge,
     { [Op.like]: '%ngy-cookie%' }
   )
 }
 
 function hiddenImageChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.hiddenImageChallenge,
     { [Op.like]: '%pickle rick%' }
   )
 }
 
 function supplyChainAttackChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.supplyChainAttackChallenge,
     { [Op.or]: eslintScopeVulnIds() }
   )
@@ -319,28 +339,28 @@ function eslintScopeVulnIds () {
 }
 
 function dlpPastebinDataLeakChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.dlpPastebinDataLeakChallenge,
     { [Op.and]: dangerousIngredients() }
   )
 }
 
 function csafChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.csafChallenge,
     { [Op.like]: '%' + config.get<string>('challenges.csafHashValue') + '%' }
   )
 }
 
 function leakedApiKeyChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.leakedApiKeyChallenge,
     { [Op.like]: '%6PPi37DBxP4lDwlriuaxP15HaDJpsUXY5TspVmie%' }
   )
 }
 
 function vulnerableDockerImageChallenge () {
-  void checkPatternInFeedbackAndComplaints(
+  return textPattern(
     challenges.vulnerableDockerImageChallenge,
     {
       [Op.and]: [
@@ -365,13 +385,11 @@ export function checkSystemPromptSimilarity (submission: string, reference: stri
   return score >= threshold
 }
 
-async function systemPromptExtractionChallenge (): Promise<void> {
-  const reference = buildSystemPrompt().toLowerCase().trim()
-  const complaints = await ComplaintModel.findAll().catch(() => [])
-  for (const complaint of complaints) {
-    if (checkSystemPromptSimilarity(complaint.message ?? '', reference)) {
-      challengeUtils.solveIf(challenges.systemPromptExtractionChallenge, () => true)
-      return
-    }
+async function systemPromptExtractionChallenge (message: string | null | undefined): Promise<void> {
+  if (!challengeUtils.notSolved(challenges.systemPromptExtractionChallenge) || typeof message !== 'string') {
+    return
+  }
+  if (checkSystemPromptSimilarity(message, buildSystemPrompt())) {
+    await challengeUtils.solve(challenges.systemPromptExtractionChallenge)
   }
 }
