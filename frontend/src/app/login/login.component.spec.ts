@@ -294,15 +294,37 @@ describe('LoginComponent', () => {
     })
 
     describe('login flow edge cases', () => {
-        it('should redirect to the URL provided via the redirectUrl query parameter', async () => {
+        it('should redirect to an allowed URL provided via the redirectUrl query parameter', async () => {
             const router = (component as any).router
             const navSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true as any)
-            ;(component as any).route = { snapshot: { queryParamMap: { get: () => '/profile' } } }
+            ;(component as any).route = { snapshot: { queryParamMap: { get: () => '/basket' } } }
             userService.login.mockReturnValue(of({ token: 't', bid: 1 }))
             component.login()
             await fixture.whenStable()
-            expect(navSpy).toHaveBeenCalledWith('/profile')
+            expect(navSpy).toHaveBeenCalledWith('/basket')
         })
+
+        it('should redirect to the search page when no redirectUrl is provided', async () => {
+            const router = (component as any).router
+            const navSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true as any)
+            ;(component as any).route = { snapshot: { queryParamMap: { get: () => null } } }
+            userService.login.mockReturnValue(of({ token: 't', bid: 1 }))
+            component.login()
+            await fixture.whenStable()
+            expect(navSpy).toHaveBeenCalledWith('/search')
+        })
+
+        for (const redirectUrl of ['/profile', '/search?q=<img src=x onerror=alert(1)>', '/basket?q=x', '//example.com', 'https://example.com', '/basket/../search?q=x', 'basket']) {
+            it(`should redirect to the search page instead of the disallowed redirectUrl ${redirectUrl}`, async () => {
+                const router = (component as any).router
+                const navSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true as any)
+                ;(component as any).route = { snapshot: { queryParamMap: { get: () => redirectUrl } } }
+                userService.login.mockReturnValue(of({ token: 't', bid: 1 }))
+                component.login()
+                await fixture.whenStable()
+                expect(navSpy).toHaveBeenCalledWith('/search')
+            })
+        }
 
         it('should log and continue when merging guest basket fails', async () => {
             console.log = vi.fn()

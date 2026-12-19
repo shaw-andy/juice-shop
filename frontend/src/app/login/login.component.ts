@@ -29,6 +29,8 @@ import { MatCardModule } from '@angular/material/card'
 library.add(faKey, faEye, faEyeSlash, faGoogle)
 
 const oauthProviderUrl = 'https://accounts.google.com/o/oauth2/v2/auth'
+const defaultRedirectUrl = '/search'
+const allowedRedirectUrls = ['/basket', defaultRedirectUrl]
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -98,7 +100,8 @@ export class LoginComponent implements OnInit {
     this.user.password = this.passwordControl.value
     this.userService.login(this.user).subscribe({
       next: (authentication: any) => {
-        const redirectUrl = this.route.snapshot.queryParamMap.get('redirectUrl') ?? '/search'
+        const requestedRedirectUrl = this.route.snapshot.queryParamMap.get('redirectUrl')
+        const redirectUrl = allowedRedirectUrls.find(url => url === requestedRedirectUrl) ?? defaultRedirectUrl
         localStorage.setItem('token', authentication.token)
         const expires = new Date()
         expires.setHours(expires.getHours() + 8)
