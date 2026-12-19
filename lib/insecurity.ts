@@ -67,12 +67,71 @@ export const sanitizeSecure = (html: string): string => {
   }
 }
 
+// Evicted tokens that are still validly signed are re-added by updateAuthenticatedUsers() on their next request
+export const maxSessionsPerUser = 5
+export const maxSessions = 10000
+const sessionLifetimeMs = 6 * 60 * 60 * 1000
+const expirySweepIntervalMs = 60 * 1000
+const sessions = new Map<string, { userKey: string, expiresAt: number }>()
+const sessionsByUser = new Map<string, string[]>()
+let lastExpirySweep = 0
+
+function expiryOf (token: string) {
+  try {
+    const exp = (jwt.decode(token) as { exp?: unknown } | null)?.exp
+    if (typeof exp === 'number') return exp * 1000
+  } catch {}
+  return Date.now() + sessionLifetimeMs
+}
+
+function forgetSession (users: IAuthenticatedUsers, token: string) {
+  delete users.tokenMap[token]
+  const session = sessions.get(token)
+  if (session === undefined) return
+  sessions.delete(token)
+  const { userKey } = session
+  const tokens = sessionsByUser.get(userKey) ?? []
+  const index = tokens.indexOf(token)
+  if (index !== -1) tokens.splice(index, 1)
+  if (tokens.length === 0) sessionsByUser.delete(userKey)
+  if (users.idMap[userKey] === token) {
+    if (tokens.length > 0) {
+      users.idMap[userKey] = tokens[tokens.length - 1]
+    } else {
+      delete users.idMap[userKey]
+    }
+  }
+}
+
+function sweepExpiredSessions (users: IAuthenticatedUsers, now: number) {
+  for (const [token, { expiresAt }] of sessions) {
+    if (expiresAt <= now) forgetSession(users, token)
+  }
+  lastExpirySweep = now
+}
+
 export const authenticatedUsers: IAuthenticatedUsers = {
   tokenMap: {},
   idMap: {},
   put: function (token: string, user: ResponseWithUser) {
+    const now = Date.now()
+    if (now - lastExpirySweep >= expirySweepIntervalMs) sweepExpiredSessions(this, now)
+    forgetSession(this, token)
+
+    const userKey = String(user?.data?.id)
+    const userTokens = sessionsByUser.get(userKey) ?? []
+    while (userTokens.length >= maxSessionsPerUser) forgetSession(this, userTokens[0])
+    if (sessions.size >= maxSessions) sweepExpiredSessions(this, now)
+    for (const oldest of sessions.keys()) {
+      if (sessions.size < maxSessions) break
+      forgetSession(this, oldest)
+    }
+
     this.tokenMap[token] = user
-    this.idMap[user.data.id] = token
+    sessions.set(token, { userKey, expiresAt: expiryOf(token) })
+    userTokens.push(token)
+    sessionsByUser.set(userKey, userTokens)
+    this.idMap[userKey] = token
   },
   get: function (token?: string) {
     return token ? this.tokenMap[utils.unquote(token)] : undefined
