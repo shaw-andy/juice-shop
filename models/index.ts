@@ -23,6 +23,7 @@ import { RecycleModelInit } from './recycle'
 import { relationsInit } from './relations'
 import { SecurityAnswerModelInit } from './securityAnswer'
 import { SecurityQuestionModelInit } from './securityQuestion'
+import { TotpTimeStepModelInit } from './totpTimeStep'
 import { UserModelInit } from './user'
 import { WalletModelInit } from './wallet'
 import { Sequelize, Transaction } from 'sequelize'
@@ -63,6 +64,7 @@ function initModels (seq: Sequelize) {
   RecycleModelInit(seq)
   SecurityAnswerModelInit(seq)
   SecurityQuestionModelInit(seq)
+  TotpTimeStepModelInit(seq)
   UserModelInit(seq)
   WalletModelInit(seq)
   relationsInit(seq)

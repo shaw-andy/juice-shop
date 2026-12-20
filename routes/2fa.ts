@@ -5,7 +5,9 @@
 
 import config from 'config'
 import { type Request, type Response } from 'express'
+import { Op } from 'sequelize'
 import { BasketModel } from '../models/basket'
+import { TotpTimeStepModel } from '../models/totpTimeStep'
 import { UserModel } from '../models/user'
 import * as challengeUtils from '../lib/challengeUtils'
 import * as utils from '../lib/utils'
@@ -28,11 +30,12 @@ export async function verify (req: Request, res: Response) {
       throw new Error('No such user found!')
     }
 
-    const isValid = verifySync({ secret: user.totpSecret, token: totpToken, epochTolerance: 30 }).valid
+    const lastUsed = await TotpTimeStepModel.findByPk(userId)
+    const result = verifySync({ secret: user.totpSecret, token: totpToken, epochTolerance: 30, afterTimeStep: lastUsed?.lastTimeStep })
 
     const plainUser = utils.queryResultToJson(user)
 
-    if (!isValid) {
+    if (!result.valid || !('timeStep' in result) || !await consumeTimeStep(userId, result.timeStep)) {
       return res.status(401).send()
     }
     challengeUtils.solveIf(challenges.twoFactorAuthUnsafeSecretStorageChallenge, () => { return user.email === 'wurstbrot@' + config.get<string>('application.domain') })
@@ -47,6 +50,23 @@ export async function verify (req: Request, res: Response) {
     res.json({ authentication: { token, bid: basket.id, umail: user.email } })
   } catch (error) {
     res.status(401).send()
+  }
+}
+
+// Single conditional write so concurrent requests carrying the same code cannot both pass
+async function consumeTimeStep (userId: number, timeStep: number) {
+  const [updated] = await TotpTimeStepModel.update(
+    { lastTimeStep: timeStep },
+    { where: { UserId: userId, lastTimeStep: { [Op.lt]: timeStep } } }
+  )
+  if (updated === 1) {
+    return true
+  }
+  try {
+    await TotpTimeStepModel.create({ UserId: userId, lastTimeStep: timeStep })
+    return true
+  } catch {
+    return false
   }
 }
 

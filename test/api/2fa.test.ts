@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { describe, it, before } from 'node:test'
+import { describe, it, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import request from 'supertest'
 import config from 'config'
@@ -11,6 +11,7 @@ import jwt from 'jsonwebtoken'
 import { generateSync } from 'otplib'
 import type { Express } from 'express'
 import * as security from '../../lib/insecurity'
+import { TotpTimeStepModel } from '../../models/totpTimeStep'
 import { createTestApp } from './helpers/setup'
 import { login, register } from './helpers/auth'
 
@@ -31,6 +32,11 @@ before(async () => {
   const result = await createTestApp()
   app = result.app
 }, { timeout: 60000 })
+
+// Several tests sign in as the same seeded 2FA user within one TOTP time step, which replay protection would otherwise reject
+beforeEach(async () => {
+  await TotpTimeStepModel.destroy({ where: {} })
+})
 
 void describe('/rest/2fa/verify', () => {
   void it('POST should return a valid authentication when a valid tmp token is passed', async () => {
