@@ -8,6 +8,7 @@ import vm from 'node:vm'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import yaml from 'js-yaml'
+import config from 'config'
 import unzipper from 'unzipper'
 import { type NextFunction, type Request, type Response } from 'express'
 
@@ -24,14 +25,31 @@ function ensureFileIsPassed ({ file }: Request, res: Response, next: NextFunctio
   }
 }
 
+// Only the files restored at startup by restoreOverwrittenFilesWithOriginals may be overwritten for the
+// "Arbitrary File Write" and "Video XSS" challenges, so that no upload can replace code or templates.
+function challengeOverwritableFiles () {
+  const subtitles = config.get<string>('application.promotion.subtitles') ?? 'owasp_promo.vtt'
+  return [
+    path.resolve('ftp/legal.md'),
+    path.resolve('frontend/dist/frontend/assets/public/videos/', utils.extractFilename(subtitles))
+  ]
+}
+
+function isInsideDirectory (candidate: string, directory: string) {
+  const relative = path.relative(directory, candidate)
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
 async function extractZipBuffer (buffer: Buffer) {
+  const complaintsDirectory = path.resolve('uploads/complaints')
+  const overwritableFiles = challengeOverwritableFiles()
   const directory = await unzipper.Open.buffer(buffer)
   for (const entry of directory.files) {
-    const fileName = entry.path
-    const absolutePath = path.resolve('uploads/complaints/' + fileName)
+    if (entry.type !== 'File') continue
+    const absolutePath = path.resolve(complaintsDirectory, entry.path)
     challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
-    if (absolutePath.includes(path.resolve('.'))) {
-      await pipeline(entry.stream(), fs.createWriteStream('uploads/complaints/' + fileName))
+    if (isInsideDirectory(absolutePath, complaintsDirectory) || overwritableFiles.includes(absolutePath)) {
+      await pipeline(entry.stream(), fs.createWriteStream(absolutePath))
     }
   }
 }

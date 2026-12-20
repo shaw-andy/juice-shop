@@ -6,7 +6,7 @@
 import { type Request, type Response, type NextFunction } from 'express'
 import { AllHtmlEntities as Entities } from 'html-entities'
 import config from 'config'
-import fs from 'node:fs/promises'
+import fs from 'node:fs'
 
 import * as challengeUtils from '../lib/challengeUtils'
 import { themes } from '../views/themes/themes'
@@ -21,15 +21,11 @@ function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
 
+const userProfileTemplate = fs.readFileSync('views/userProfile.pug', 'utf-8')
+
 export function getUserProfile () {
   return async (req: Request, res: Response, next: NextFunction) => {
-    let template: string
-    try {
-      template = await fs.readFile('views/userProfile.pug', { encoding: 'utf-8' })
-    } catch (err) {
-      next(err)
-      return
-    }
+    let template = userProfileTemplate
 
     const loggedInUser = security.authenticatedUsers.get(req.cookies.token)
     if (!loggedInUser) {
