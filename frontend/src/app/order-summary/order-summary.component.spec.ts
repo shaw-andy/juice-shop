@@ -47,7 +47,8 @@ describe('OrderSummaryComponent', () => {
             checkout: vi.fn().mockName("BasketService.checkout"),
             find: vi.fn().mockName("BasketService.find"),
             updateNumberOfCartItems: vi.fn().mockName("BasketService.updateNumberOfCartItems"),
-            getGuestBasketItems: vi.fn().mockName("BasketService.getGuestBasketItems")
+            getGuestBasketItems: vi.fn().mockName("BasketService.getGuestBasketItems"),
+            getBasketId: vi.fn().mockReturnValue(1)
         }
         basketService.find.mockReturnValue(of({ Products: [] }))
         basketService.checkout.mockReturnValue(of({}))

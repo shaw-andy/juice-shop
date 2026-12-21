@@ -69,9 +69,17 @@ export class ProductComponent {
       return
     }
 
-    this.basketService.find(Number(sessionStorage.getItem('bid'))).subscribe({
+    const basketId = this.basketService.getBasketId()
+    if (basketId == null) {
+      return
+    }
+
+    this.basketService.find(basketId).subscribe({
       next: (basket) => {
-        const productsInBasket: any = basket.Products
+        if (basket == null) {
+          return
+        }
+        const productsInBasket: any = basket.Products ?? []
         let found = false
         for (let i = 0; i < productsInBasket.length; i++) {
           if (productsInBasket[i].id === id) {
@@ -135,7 +143,7 @@ export class ProductComponent {
           this.basketService
             .save({
               ProductId: id,
-              BasketId: sessionStorage.getItem('bid'),
+              BasketId: basketId,
               quantity: 1
             })
             .subscribe({

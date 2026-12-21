@@ -90,7 +90,11 @@ describe('SearchResultComponent', () => {
             get: vi.fn().mockName("BasketService.get"),
             put: vi.fn().mockName("BasketService.put"),
             save: vi.fn().mockName("BasketService.save"),
-            updateNumberOfCartItems: vi.fn().mockName("BasketService.updateNumberOfCartItems")
+            updateNumberOfCartItems: vi.fn().mockName("BasketService.updateNumberOfCartItems"),
+            getBasketId: vi.fn(() => {
+                const bid = Number(sessionStorage.getItem('bid'))
+                return Number.isInteger(bid) && bid > 0 ? bid : null
+            })
         }
         basketService.find.mockReturnValue(of({ Products: [] }))
         basketService.get.mockReturnValue(of({ quantinty: 1 }))

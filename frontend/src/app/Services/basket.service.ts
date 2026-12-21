@@ -36,6 +36,39 @@ export class BasketService {
     return this.http.get(`${this.hostServer}/rest/basket/${id}`).pipe(map((response: any) => response.data), catchError((error) => { throw error }))
   }
 
+  getBasketId (): number | null {
+    const stored = Number(sessionStorage.getItem('bid'))
+    if (Number.isInteger(stored) && stored > 0) {
+      return stored
+    }
+
+    const recovered = this.basketIdFromToken(localStorage.getItem('token'))
+    if (recovered != null) {
+      sessionStorage.setItem('bid', String(recovered))
+      return recovered
+    }
+    return null
+  }
+
+  private basketIdFromToken (token: string | null): number | null {
+    const segment = token?.split('.')[1]
+    if (segment == null || segment === '') {
+      return null
+    }
+    try {
+      const padded = segment.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (segment.length % 4)) % 4)
+      const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0))
+      const payload = JSON.parse(new TextDecoder().decode(bytes))
+      const bid = Number(payload?.bid)
+      if (Number.isInteger(bid) && bid > 0) {
+        return bid
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
   get (id: number) {
     return this.http.get(`${this.host}/${id}`).pipe(map((response: any) => response.data), catchError((error) => { throw error }))
   }
@@ -62,9 +95,15 @@ export class BasketService {
 
   updateNumberOfCartItems () {
     if (localStorage.getItem('token')) {
-      this.find(parseInt(sessionStorage.getItem('bid'), 10)).subscribe({
+      const basketId = this.getBasketId()
+      if (basketId == null) {
+        this.itemTotal.next(0)
+        return
+      }
+      this.find(basketId).subscribe({
         next: (basket) => {
-          this.itemTotal.next(basket.Products.reduce((itemTotal, product) => itemTotal + product.BasketItem.quantity, 0))
+          const products = basket?.Products ?? []
+          this.itemTotal.next(products.reduce((itemTotal, product) => itemTotal + product.BasketItem.quantity, 0))
         },
         error: (err) => { console.log(err) }
       })

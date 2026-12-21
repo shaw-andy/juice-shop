@@ -77,7 +77,11 @@ export class OrderSummaryComponent implements OnInit {
       addressId: sessionStorage.getItem('addressId'),
       deliveryMethodId: sessionStorage.getItem('deliveryMethodId')
     }
-    this.basketService.checkout(Number(sessionStorage.getItem('bid')), btoa(sessionStorage.getItem('couponDetails')), orderDetails).subscribe({
+    const basketId = this.basketService.getBasketId()
+    if (basketId == null) {
+      return
+    }
+    this.basketService.checkout(basketId, btoa(sessionStorage.getItem('couponDetails')), orderDetails).subscribe({
       next: (orderConfirmationId) => {
         sessionStorage.removeItem('paymentId')
         sessionStorage.removeItem('addressId')

@@ -55,6 +55,7 @@ void describe('/rest/2fa/verify', () => {
     assert.equal(typeof res.body.authentication.umail, 'string')
     assert.equal(typeof res.body.authentication.bid, 'number')
     assert.equal(res.body.authentication.umail, `wurstbrot@${config.get<string>('application.domain')}`)
+    assert.equal(security.decode(res.body.authentication.token).bid, res.body.authentication.bid)
   })
 
   void it('POST should fail if a invalid totp token is used', async () => {

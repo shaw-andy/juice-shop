@@ -75,18 +75,28 @@ export class PurchaseBasketComponent implements OnInit {
       return
     }
 
-    this.basketService.find(parseInt(sessionStorage.getItem('bid'), 10)).subscribe({
+    const basketId = this.basketService.getBasketId()
+    if (basketId == null) {
+      this.dataSource = []
+      this.itemTotal = 0
+      this.bonus = 0
+      this.sendToParent(0)
+      return
+    }
+
+    this.basketService.find(basketId).subscribe({
       next: (basket) => {
+        const products = basket?.Products ?? []
         if (this.isDeluxe()) {
-          basket.Products.forEach(product => {
+          products.forEach(product => {
             product.price = product.deluxePrice
           })
         }
-        this.dataSource = basket.Products
+        this.dataSource = products
 
-        this.itemTotal = basket.Products.reduce((itemTotal, product) => itemTotal + product.price * product.BasketItem.quantity, 0)
+        this.itemTotal = products.reduce((itemTotal, product) => itemTotal + product.price * product.BasketItem.quantity, 0)
 
-        this.bonus = basket.Products.reduce((bonusPoints, product) => bonusPoints + Math.round(product.price / 10) * product.BasketItem.quantity, 0)
+        this.bonus = products.reduce((bonusPoints, product) => bonusPoints + Math.round(product.price / 10) * product.BasketItem.quantity, 0)
         this.sendToParent(this.dataSource.length)
       },
       error: (err) => { console.log(err) }

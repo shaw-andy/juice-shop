@@ -42,7 +42,8 @@ describe('PurchaseBasketComponent', () => {
             updateNumberOfCartItems: vi.fn().mockName("BasketService.updateNumberOfCartItems"),
             getGuestBasketItems: vi.fn().mockName("BasketService.getGuestBasketItems"),
             removeGuestBasketItem: vi.fn().mockName("BasketService.removeGuestBasketItem"),
-            updateGuestBasketItemQuantity: vi.fn().mockName("BasketService.updateGuestBasketItemQuantity")
+            updateGuestBasketItemQuantity: vi.fn().mockName("BasketService.updateGuestBasketItemQuantity"),
+            getBasketId: vi.fn().mockReturnValue(1)
         }
         basketService.find.mockReturnValue(of({ Products: [] }))
         basketService.del.mockReturnValue(of({}))

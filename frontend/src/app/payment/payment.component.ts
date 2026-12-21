@@ -176,7 +176,11 @@ export class PaymentComponent implements OnInit {
         this.resetCouponForm()
       }
     } else {
-      this.basketService.applyCoupon(Number(sessionStorage.getItem('bid')), encodeURIComponent(this.couponControl.value)).subscribe({
+      const basketId = this.basketService.getBasketId()
+      if (basketId == null) {
+        return
+      }
+      this.basketService.applyCoupon(basketId, encodeURIComponent(this.couponControl.value)).subscribe({
         next: (discount: any) => {
           this.showConfirmation(discount)
         },

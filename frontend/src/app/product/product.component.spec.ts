@@ -51,7 +51,11 @@ describe('ProductComponent', () => {
             get: vi.fn().mockName("BasketService.get"),
             put: vi.fn().mockName("BasketService.put"),
             save: vi.fn().mockName("BasketService.save"),
-            updateNumberOfCartItems: vi.fn().mockName("BasketService.updateNumberOfCartItems")
+            updateNumberOfCartItems: vi.fn().mockName("BasketService.updateNumberOfCartItems"),
+            getBasketId: vi.fn(() => {
+                const bid = Number(sessionStorage.getItem('bid'))
+                return Number.isInteger(bid) && bid > 0 ? bid : null
+            })
         }
         basketService.find.mockReturnValue(of({ Products: [] } as any))
         basketService.get.mockReturnValue(of({ id: 1, quantity: 1 } as any))
@@ -93,6 +97,21 @@ describe('ProductComponent', () => {
                 productData: { id: 42 }
             }
         })
+    })
+
+    it('should not throw or create a line when the basket lookup returns nothing', () => {
+        basketService.find.mockReturnValue(of(null))
+        sessionStorage.setItem('bid', '4711')
+        expect(() => { component.addToBasket(1) }).not.toThrow()
+        expect(basketService.find).toHaveBeenCalledWith(4711)
+        expect(basketService.save).not.toHaveBeenCalled()
+    })
+
+    it('should not look up a basket when the signed-in shopper has no basket id', () => {
+        sessionStorage.removeItem('bid')
+        component.addToBasket(1)
+        expect(basketService.find).not.toHaveBeenCalled()
+        expect(basketService.save).not.toHaveBeenCalled()
     })
 
     it('should add new product to basket', () => {
