@@ -4,8 +4,10 @@
  */
 
 import { describe, it, beforeEach, mock } from 'node:test'
+import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import config from 'config'
+import jwt from 'jsonwebtoken'
 import { challenges, products, setRetrieveBlueprintChallengeFile } from '../../data/datacache'
 import type { Product, Challenge } from '@juice-shop/data/types'
 import type { Product as ProductConfig } from '../../lib/config.schema'
@@ -13,6 +15,12 @@ import * as security from '../../lib/insecurity'
 import { type UserModel } from '@juice-shop/models/user'
 import * as verify from '../../routes/verify'
 import { isWindows } from '../../lib/utils'
+
+function signWithLeakedIacKey (payload: object) {
+  const leakedKey = /private_key\s*=\s*"([^"]+)"/.exec(fs.readFileSync('terraform/networking.tf', 'utf8'))?.[1].replace(/\\n/g, '\n')
+  assert.ok(leakedKey)
+  return jwt.sign(payload, leakedKey, { algorithm: 'RS256' })
+}
 
 void describe('verify', () => {
   let req: any
@@ -331,7 +339,7 @@ void describe('verify', () => {
 
     void it('"iacLeakedKeyChallenge" is solved when RS256-signed token has email cloud-admin@juice-sh.op in the payload', () => {
       challenges.iacLeakedKeyChallenge = { solved: false, save } as unknown as Challenge
-      const token = security.authorize({ data: { email: 'cloud-admin@juice-sh.op' } })
+      const token = signWithLeakedIacKey({ data: { email: 'cloud-admin@juice-sh.op' } })
       req.headers = { authorization: `Bearer ${token}` }
 
       verify.jwtChallenges()(req, res, next)
@@ -341,7 +349,7 @@ void describe('verify', () => {
 
     void it('"iacLeakedKeyChallenge" is solved when RS256-signed token has string "cloud-admin@" in the payload', () => {
       challenges.iacLeakedKeyChallenge = { solved: false, save } as unknown as Challenge
-      const token = security.authorize({ data: { email: 'cloud-admin@' } })
+      const token = signWithLeakedIacKey({ data: { email: 'cloud-admin@' } })
       req.headers = { authorization: `Bearer ${token}` }
 
       verify.jwtChallenges()(req, res, next)
