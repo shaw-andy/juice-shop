@@ -71,7 +71,8 @@ describe('PaymentComponent', () => {
         translateService.onFallbackLangChange = new EventEmitter()
         translateService.onDefaultLangChange = new EventEmitter()
         basketService = {
-            applyCoupon: vi.fn().mockName("BasketService.applyCoupon")
+            applyCoupon: vi.fn().mockName("BasketService.applyCoupon"),
+            getBasketId: vi.fn().mockReturnValue(1)
         }
         basketService.applyCoupon.mockReturnValue(of({}))
         dialog = {

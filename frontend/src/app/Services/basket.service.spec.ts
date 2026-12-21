@@ -114,6 +114,68 @@ describe('BasketService', () => {
         httpMock.verify()
     })
 
+    function tokenWithBid (bid: number) {
+        const payload = btoa(JSON.stringify({ bid })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        return `header.${payload}.sig`
+    }
+
+    it('should restore the basket id from the session token when this tab has none', () => {
+        const service = TestBed.inject(BasketService)
+        sessionStorage.removeItem('bid')
+        localStorage.setItem('token', tokenWithBid(42))
+
+        expect(service.getBasketId()).toBe(42)
+        expect(sessionStorage.getItem('bid')).toBe('42')
+
+        localStorage.removeItem('token')
+        sessionStorage.removeItem('bid')
+    })
+
+    it('should keep a basket id already stored for this tab', () => {
+        const service = TestBed.inject(BasketService)
+        sessionStorage.setItem('bid', '7')
+        localStorage.setItem('token', tokenWithBid(42))
+
+        expect(service.getBasketId()).toBe(7)
+
+        localStorage.removeItem('token')
+        sessionStorage.removeItem('bid')
+    })
+
+    it('should emit zero items when the signed-in basket cannot be resolved', () => {
+        const service = TestBed.inject(BasketService)
+        const httpMock = TestBed.inject(HttpTestingController)
+        localStorage.setItem('token', 'not-a-jwt')
+        sessionStorage.removeItem('bid')
+        const totals: number[] = []
+        service.getItemTotal().subscribe((t) => totals.push(t))
+
+        service.updateNumberOfCartItems()
+
+        httpMock.expectNone(() => true)
+        expect(totals).toEqual([0])
+        localStorage.removeItem('token')
+        httpMock.verify()
+    })
+
+    it('should emit zero items when the basket response has no products', () => {
+        const service = TestBed.inject(BasketService)
+        const httpMock = TestBed.inject(HttpTestingController)
+        localStorage.setItem('token', 'token')
+        sessionStorage.setItem('bid', '42')
+        const totals: number[] = []
+        service.getItemTotal().subscribe((t) => totals.push(t))
+
+        service.updateNumberOfCartItems()
+        const req = httpMock.expectOne('http://localhost:3000/rest/basket/42')
+        req.flush({ data: null })
+
+        expect(totals).toEqual([0])
+        localStorage.removeItem('token')
+        sessionStorage.removeItem('bid')
+        httpMock.verify()
+    })
+
     it('should emit total number of items when updating number of cart items', () => {
         const service = TestBed.inject(BasketService)
         const httpMock = TestBed.inject(HttpTestingController)
