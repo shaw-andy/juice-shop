@@ -42,19 +42,6 @@ export function placeOrder () {
           const { default: PDFDocument } = await import('pdfkit')
           const doc = new PDFDocument()
           const date = new Date().toJSON().slice(0, 10)
-          const fileWriter = doc.pipe(fs.createWriteStream(path.join('ftp/', pdfFile)))
-
-          fileWriter.on('finish', () => {
-            void (async () => {
-              try {
-                void basket.update({ coupon: null })
-                await BasketItemModel.destroy({ where: { BasketId: id } })
-                res.json({ orderConfirmation: orderId })
-              } catch (error: unknown) {
-                next(error)
-              }
-            })()
-          })
 
           doc.font('Times-Roman').fontSize(40).text(config.get<string>('application.name'), { align: 'center' })
           doc.moveTo(70, 115).lineTo(540, 115).stroke()
@@ -175,6 +162,26 @@ export function placeOrder () {
             eta: deliveryMethod.eta.toString()
           }).then(() => {
             doc.end()
+            const pdfPath = path.join('ftp/', pdfFile)
+            const fileWriter = fs.createWriteStream(pdfPath)
+            fileWriter.on('error', (error: Error) => {
+              doc.unpipe(fileWriter)
+              fileWriter.destroy()
+              fs.rm(pdfPath, { force: true }, () => {})
+              next(error)
+            })
+            fileWriter.on('finish', () => {
+              void (async () => {
+                try {
+                  void basket.update({ coupon: null })
+                  await BasketItemModel.destroy({ where: { BasketId: id } })
+                  res.json({ orderConfirmation: orderId })
+                } catch (error: unknown) {
+                  next(error)
+                }
+              })()
+            })
+            doc.pipe(fileWriter)
           }).catch((error: unknown) => {
             next(error)
           })
