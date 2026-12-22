@@ -9,8 +9,12 @@ import {
   type InferCreationAttributes,
   Model,
   DataTypes,
+  Op,
+  ValidationError,
   type Sequelize
 } from 'sequelize'
+
+const MAX_ADDRESSES_PER_USER = 20
 
 class Address extends Model<
 InferAttributes<Address>,
@@ -39,7 +43,10 @@ const AddressModelInit = (sequelize: Sequelize) => {
         autoIncrement: true
       },
       fullName: {
-        type: DataTypes.STRING
+        type: DataTypes.STRING,
+        validate: {
+          len: [1, 160]
+        }
       },
       mobileNum: {
         type: DataTypes.INTEGER,
@@ -61,15 +68,41 @@ const AddressModelInit = (sequelize: Sequelize) => {
           len: [1, 160]
         }
       },
-      city: DataTypes.STRING,
-      state: DataTypes.STRING,
-      country: DataTypes.STRING
+      city: {
+        type: DataTypes.STRING,
+        validate: {
+          len: [1, 160]
+        }
+      },
+      state: {
+        type: DataTypes.STRING,
+        validate: {
+          len: [0, 160]
+        }
+      },
+      country: {
+        type: DataTypes.STRING,
+        validate: {
+          len: [1, 160]
+        }
+      }
     },
     {
       tableName: 'Addresses',
+      hooks: {
+        // Checked after the insert (by rank of the new id) so concurrent creates cannot all slip past a pre-insert count
+        afterCreate: async (address: Address) => {
+          if (address.UserId == null) return
+          const rank = await Address.count({ where: { UserId: address.UserId, id: { [Op.lte]: address.id } } })
+          if (rank > MAX_ADDRESSES_PER_USER) {
+            await address.destroy()
+            throw new ValidationError(`An account can store at most ${MAX_ADDRESSES_PER_USER} addresses.`, [])
+          }
+        }
+      },
       sequelize
     }
   )
 }
 
-export { Address as AddressModel, AddressModelInit }
+export { Address as AddressModel, AddressModelInit, MAX_ADDRESSES_PER_USER }
