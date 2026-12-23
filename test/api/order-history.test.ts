@@ -9,7 +9,7 @@ import request from 'supertest'
 import type { Express } from 'express'
 import config from 'config'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, register } from './helpers/auth'
 
 let app: Express
 
@@ -46,6 +46,55 @@ void describe('/rest/order-history', () => {
     assert.equal(res.body.data[1].products[0].name, 'Eggfruit Juice (500ml)')
     assert.equal(res.body.data[1].products[0].price, 8.99)
     assert.equal(res.body.data[1].products[0].total, 26.97)
+  })
+
+  void it('GET demo orders stay with the demo account', async () => {
+    const { token } = await login(app, { email: 'demo', password: 'demo' })
+
+    const res = await request(app)
+      .get('/rest/order-history')
+      .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
+
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.length, 1)
+    assert.equal(res.body.data[0].delivered, true)
+  })
+
+  void it('keeps orders with the account that placed them when emails share a vowel mask', async () => {
+    const domain = config.get<string>('application.domain')
+    const email = 'edmin@' + domain
+    await register(app, { email, password: 'edmin123' })
+    const { token, bid } = await login(app, { email, password: 'edmin123' })
+    const auth = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+
+    const item = await request(app)
+      .post('/api/BasketItems')
+      .set(auth)
+      .send({ BasketId: bid, ProductId: 1, quantity: 1 })
+    assert.equal(item.status, 200)
+
+    const checkout = await request(app)
+      .post('/rest/basket/' + bid + '/checkout')
+      .set(auth)
+    assert.equal(checkout.status, 200)
+    const orderId = checkout.body.orderConfirmation
+    assert.equal(typeof orderId, 'string')
+
+    const own = await request(app).get('/rest/order-history').set(auth)
+    assert.equal(own.status, 200)
+    assert.ok(Array.isArray(own.body.data))
+    assert.equal(own.body.data.some((order: { orderId: string, totalPrice: number }) => order.orderId === orderId), true)
+    assert.equal(own.body.data.some((order: { totalPrice: number }) => order.totalPrice === 8.96 || order.totalPrice === 26.97), false)
+
+    const { token: adminToken } = await login(app, {
+      email: 'admin@' + domain,
+      password: 'admin123'
+    })
+    const admin = await request(app)
+      .get('/rest/order-history')
+      .set({ Authorization: 'Bearer ' + adminToken, 'content-type': 'application/json' })
+    assert.equal(admin.status, 200)
+    assert.equal(admin.body.data.some((order: { orderId: string }) => order.orderId === orderId), false)
   })
 })
 
