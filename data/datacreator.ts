@@ -745,9 +745,12 @@ async function createOrders () {
   ]
 
   const adminEmail = 'admin@' + config.get<string>('application.domain')
+  const adminUserId = datacache.users.admin?.id
+  const demoUserId = datacache.users.test?.id
   const orders = [
     {
       orderId: security.hash(adminEmail).slice(0, 4) + '-' + utils.randomHexString(16),
+      UserId: adminUserId,
       email: (adminEmail.replace(/[aeiou]/gi, '*')),
       totalPrice: basket1Products[0].total + basket1Products[1].total,
       bonus: basket1Products[0].bonus + basket1Products[1].bonus,
@@ -757,6 +760,7 @@ async function createOrders () {
     },
     {
       orderId: security.hash(adminEmail).slice(0, 4) + '-' + utils.randomHexString(16),
+      UserId: adminUserId,
       email: (adminEmail.replace(/[aeiou]/gi, '*')),
       totalPrice: basket2Products[0].total,
       bonus: basket2Products[0].bonus,
@@ -766,6 +770,7 @@ async function createOrders () {
     },
     {
       orderId: security.hash('demo').slice(0, 4) + '-' + utils.randomHexString(16),
+      UserId: demoUserId,
       email: 'd*m*',
       totalPrice: basket3Products[0].total + basket3Products[1].total,
       bonus: basket3Products[0].bonus + basket3Products[1].bonus,
@@ -776,9 +781,10 @@ async function createOrders () {
   ]
 
   return await Promise.all(
-    orders.map(({ orderId, email, totalPrice, bonus, products, eta, delivered }) =>
+    orders.map(({ orderId, UserId, email, totalPrice, bonus, products, eta, delivered }) =>
       ordersCollection.insert({
         orderId,
+        UserId,
         email,
         totalPrice,
         bonus,
