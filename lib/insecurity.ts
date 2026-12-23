@@ -49,11 +49,35 @@ export const cutOffPoisonNullByte = (str: string) => {
   return str
 }
 
-export const isAuthorized = () => expressJwt(({ secret: publicKey }) as any)
+const isUnexpired = (payload: any) => typeof payload?.exp === 'number' && Date.now() / 1000 < payload.exp
+
+export const isAuthorized = () => {
+  const verifySignature = expressJwt(({ secret: publicKey }) as any)
+  return (req: Request, res: Response, next: NextFunction) => {
+    verifySignature(req, res, (err?: unknown) => {
+      const claims = (req as Request & { user?: unknown }).user
+      if (err) {
+        next(err)
+      } else if (claims !== undefined && !isUnexpired(claims)) {
+        next(Object.assign(new Error('jwt expired or without expiration'), { status: 401 }))
+      } else {
+        next()
+      }
+    })
+  }
+}
 export const denyAll = () => expressJwt({ secret: '' + Math.random() } as any)
-export const authorize = (user = {}) => jwt.sign(user, privateKey, { expiresIn: '6h', algorithm: 'RS256' })
+// jsonwebtoken 0.4.0 ignores expiresIn and only writes exp for expiresInMinutes
+export const authorize = (user = {}) => jwt.sign(user, privateKey, { expiresInMinutes: 360, algorithm: 'RS256' } as jwt.SignOptions)
 export const verify = (token: string) => token ? (jws.verify as ((token: string, secret: string) => boolean))(token, publicKey) : false
 export const decode = (token: string) => { return jws.decode(token)?.payload }
+const isUnexpiredToken = (token: string) => {
+  try {
+    return isUnexpired(decode(token))
+  } catch {
+    return false
+  }
+}
 
 export const sanitizeHtml = (html: string) => sanitizeHtmlLib(html)
 export const sanitizeLegacy = (input = '') => input.replace(/<(?:\w+)\W+?[\w]/gi, '')
@@ -75,7 +99,19 @@ export const authenticatedUsers: IAuthenticatedUsers = {
     this.idMap[user.data.id] = token
   },
   get: function (token?: string) {
-    return token ? this.tokenMap[utils.unquote(token)] : undefined
+    if (!token) {
+      return undefined
+    }
+    const key = utils.unquote(token)
+    if (!isUnexpiredToken(key)) {
+      const user = this.tokenMap[key]
+      delete this.tokenMap[key]
+      if (user?.data?.id !== undefined && this.idMap[user.data.id] === key) {
+        delete this.idMap[user.data.id]
+      }
+      return undefined
+    }
+    return this.tokenMap[key]
   },
   tokenOf: function (user: UserModel) {
     return user ? this.idMap[user.id] : undefined
@@ -187,7 +223,7 @@ export const updateAuthenticatedUsers = () => (req: Request, res: Response, next
   const token = req.cookies.token || utils.jwtFrom(req)
   if (token && authenticatedUsers.get(token) === undefined) {
     jwt.verify(token, publicKey, (err: Error | null, decoded: any) => {
-      if (err === null && decoded?.data !== undefined) {
+      if (err === null && decoded?.data !== undefined && isUnexpired(decoded)) {
         authenticatedUsers.put(token, decoded)
         res.cookie('token', token)
       }

@@ -84,9 +84,36 @@ void describe('insecurity', () => {
 
   void describe('authenticatedUsers', () => {
     void it('returns user by associated token', () => {
+      const token = security.authorize({ data: { id: 1 } })
+      security.authenticatedUsers.put(token, { data: { id: 1 } as unknown as UserModel })
+
+      assert.deepEqual(security.authenticatedUsers.get(token), { data: { id: 1 } })
+    })
+
+    void it('returns undefined and forgets the session once the token has expired', (t) => {
+      const token = security.authorize({ data: { id: 7 } })
+      security.authenticatedUsers.put(token, { data: { id: 7 } as unknown as UserModel })
+      t.mock.method(Date, 'now', () => (security.decode(token).exp as number) * 1000)
+
+      assert.equal(security.authenticatedUsers.get(token), undefined)
+      assert.equal(security.authenticatedUsers.tokenMap[token], undefined)
+      assert.equal(security.authenticatedUsers.tokenOf({ id: 7 } as unknown as UserModel), undefined)
+    })
+
+    void it('returns undefined for a token without expiration', () => {
+      const token = security.authorize({ data: { id: 8 } })
+      const [header, , signature] = token.split('.')
+      const payload = Buffer.from(JSON.stringify({ data: { id: 8 }, iat: security.decode(token).iat })).toString('base64url')
+      const tokenWithoutExp = `${header}.${payload}.${signature}`
+      security.authenticatedUsers.put(tokenWithoutExp, { data: { id: 8 } as unknown as UserModel })
+
+      assert.equal(security.authenticatedUsers.get(tokenWithoutExp), undefined)
+    })
+
+    void it('returns undefined for a malformed token', () => {
       security.authenticatedUsers.put('11111', { data: { id: 1 } as unknown as UserModel })
 
-      assert.deepEqual(security.authenticatedUsers.get('11111'), { data: { id: 1 } })
+      assert.equal(security.authenticatedUsers.get('11111'), undefined)
     })
 
     void it('returns undefined if no token is passed in', () => {
@@ -100,9 +127,10 @@ void describe('insecurity', () => {
     })
 
     void it('returns user by associated token from request', () => {
-      security.authenticatedUsers.put('11111', { data: { id: 1 } as unknown as UserModel })
+      const token = security.authorize({ data: { id: 1 } })
+      security.authenticatedUsers.put(token, { data: { id: 1 } as unknown as UserModel })
 
-      assert.deepEqual(security.authenticatedUsers.from({ headers: { authorization: 'Bearer 11111' } } as unknown as Request), { data: { id: 1 } })
+      assert.deepEqual(security.authenticatedUsers.from({ headers: { authorization: `Bearer ${token}` } } as unknown as Request), { data: { id: 1 } })
     })
 
     void it('returns undefined if no token is present in request', () => {
@@ -204,6 +232,14 @@ void describe('insecurity', () => {
     })
   })
 
+  void describe('authorize', () => {
+    void it('issues tokens that expire six hours after they were issued', () => {
+      const payload = security.decode(security.authorize({ data: { id: 1 } }))
+      assert.equal(typeof payload.iat, 'number')
+      assert.equal(payload.exp - payload.iat, 6 * 60 * 60)
+    })
+  })
+
   void describe('deluxeToken', () => {
     void it('returns SHA-256 HMAC with private key as salt for email and deluxe role', () => {
       assert.equal(security.deluxeToken('test@juice-sh.op'), '91e2b6493fda679d95ae05ac0d1cdce82c2ad4f7b518202a3ed54732531bc7e1')
@@ -274,7 +310,7 @@ void describe('insecurity', () => {
 
   void describe('authenticatedUsers.updateFrom', () => {
     void it('updates user in token map', () => {
-      const token = '22222'
+      const token = security.authorize({ data: { id: 2 } })
       const user = { data: { id: 2 } } as any
       security.authenticatedUsers.updateFrom({ headers: { authorization: `Bearer ${token}` } } as Request, user)
       assert.deepEqual(security.authenticatedUsers.get(token), user)
@@ -338,6 +374,45 @@ void describe('insecurity', () => {
 
     void it('isAuthorized returns a middleware', () => {
       assert.equal(typeof security.isAuthorized(), 'function')
+    })
+
+    void it('isAuthorized accepts a freshly issued token', () => {
+      const token = security.authorize({ data: { id: 4 } })
+      let nextArgs: unknown[] = []
+      security.isAuthorized()({ headers: { authorization: `Bearer ${token}` } } as any, {} as any, (...args: unknown[]) => { nextArgs = args })
+      assert.deepEqual(nextArgs, [])
+    })
+
+    void it('isAuthorized rejects a token after its expiration', (t) => {
+      const token = security.authorize({ data: { id: 4 } })
+      t.mock.method(Date, 'now', () => (security.decode(token).exp as number) * 1000 + 1000)
+      let error: any
+      security.isAuthorized()({ headers: { authorization: `Bearer ${token}` } } as any, {} as any, (err?: unknown) => { error = err })
+      assert.equal(error?.status, 401)
+    })
+
+    void it('isAuthorized rejects a verifiable token without expiration', () => {
+      const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url')
+      const token = `${encode({ typ: 'JWT', alg: 'none' })}.${encode({ data: { id: 4 }, iat: Math.floor(Date.now() / 1000) })}.`
+      let error: any
+      security.isAuthorized()({ headers: { authorization: `Bearer ${token}` } } as any, {} as any, (err?: unknown) => { error = err })
+      assert.equal(error?.status, 401)
+    })
+
+    void it('updateAuthenticatedUsers does not restore a session from an expired token', (t) => {
+      const token = security.authorize({ data: { id: 5 } })
+      t.mock.method(Date, 'now', () => (security.decode(token).exp as number) * 1000 + 1000)
+      const res = { cookie: t.mock.fn() } as any
+      security.updateAuthenticatedUsers()({ cookies: {}, headers: { authorization: `Bearer ${token}` } } as any, res, () => {})
+      assert.equal(security.authenticatedUsers.tokenMap[token], undefined)
+      assert.equal(res.cookie.mock.callCount(), 0)
+    })
+
+    void it('updateAuthenticatedUsers restores a session from an unexpired token', (t) => {
+      const token = security.authorize({ data: { id: 6 } })
+      const res = { cookie: t.mock.fn() } as any
+      security.updateAuthenticatedUsers()({ cookies: {}, headers: { authorization: `Bearer ${token}` } } as any, res, () => {})
+      assert.equal(security.authenticatedUsers.tokenMap[token]?.data.id, 6)
     })
 
     void it('denyAll returns a middleware', () => {
