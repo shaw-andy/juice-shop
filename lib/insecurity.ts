@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { type Request, type Response, type NextFunction } from 'express'
-import { type UserModel } from '@juice-shop/models/user'
+import { UserModel } from '../models/user'
 import expressJwt from 'express-jwt'
 import jwt from 'jsonwebtoken'
 import jws from 'jws'
@@ -36,6 +36,7 @@ interface IAuthenticatedUsers {
   tokenOf: (user: UserModel) => string | undefined
   from: (req: Request) => ResponseWithUser | undefined
   updateFrom: (req: Request, user: ResponseWithUser) => any
+  removeOthersFrom: (req: Request) => void
 }
 
 export const hash = (data: string) => crypto.createHash('md5').update(data).digest('hex')
@@ -87,6 +88,18 @@ export const authenticatedUsers: IAuthenticatedUsers = {
   updateFrom: function (req: Request, user: ResponseWithUser) {
     const token = utils.jwtFrom(req)
     this.put(token, user)
+  },
+  removeOthersFrom: function (req: Request) {
+    const token = utils.jwtFrom(req)
+    const userId = this.tokenMap[token]?.data?.id
+    if (userId === undefined) {
+      return
+    }
+    for (const [otherToken, session] of Object.entries(this.tokenMap)) {
+      if (otherToken !== token && session.data?.id === userId) {
+        delete this.tokenMap[otherToken]
+      }
+    }
   }
 }
 
@@ -188,10 +201,28 @@ export const updateAuthenticatedUsers = () => (req: Request, res: Response, next
   if (token && authenticatedUsers.get(token) === undefined) {
     jwt.verify(token, publicKey, (err: Error | null, decoded: any) => {
       if (err === null && decoded?.data !== undefined) {
-        authenticatedUsers.put(token, decoded)
-        res.cookie('token', token)
+        hasCurrentSecondFactor(decoded.data).then((isCurrent) => {
+          if (isCurrent) {
+            authenticatedUsers.put(token, decoded)
+            res.cookie('token', token)
+          }
+          next()
+        }).catch(next)
+      } else {
+        next()
       }
     })
+  } else {
+    next()
   }
-  next()
+}
+
+// A token only carries the authenticator state from when it was issued, so it must not be
+// revived once two-factor authentication has been enabled or disabled for its user since then
+const hasCurrentSecondFactor = async (user: { id?: number, totpSecret?: string }) => {
+  if (user.id === undefined) {
+    return true
+  }
+  const storedUser = await UserModel.findByPk(user.id, { attributes: ['totpSecret'] })
+  return storedUser == null || storedUser.totpSecret === (user.totpSecret ?? '')
 }
