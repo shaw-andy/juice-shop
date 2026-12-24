@@ -175,4 +175,12 @@ describe('ServerStartedNotificationComponent', () => {
         expect(cookieService.get('continueCode')).toBeUndefined()
         expect(component.hackingProgress.cleared).toBe(true)
     })
+
+    it('removes the interim two-factor token when resetting hacking progress', () => {
+        localStorage.setItem('token', 'session-token')
+        localStorage.setItem('totp_tmp_token', 'interim-token')
+        component.clearProgress()
+        expect(localStorage.getItem('token')).toBeNull()
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
+    })
 })

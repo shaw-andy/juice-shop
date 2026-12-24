@@ -85,6 +85,27 @@ describe('OAuthComponent', () => {
         expect(sessionStorage.getItem('bid')).toBeNull()
     })
 
+    it('removes the interim two-factor token when Google sign-in fails', () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        localStorage.setItem('token', 'session-token')
+        localStorage.setItem('totp_tmp_token', 'interim-token')
+        userService.oauthLogin.mockReturnValue(throwError({ error: 'Error' }))
+        component.ngOnInit()
+        expect(localStorage.getItem('token')).toBeNull()
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
+    })
+
+    it('removes the interim two-factor token when the follow-up Google account login fails', () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        localStorage.setItem('token', 'session-token')
+        localStorage.setItem('totp_tmp_token', 'interim-token')
+        userService.oauthLogin.mockReturnValue(of({ email: 'test@test.com' }))
+        userService.save.mockReturnValue(of({}))
+        userService.login.mockReturnValue(throwError({ error: 'Error' }))
+        component.ngOnInit()
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
+    })
+
     it('will create regular user account with base64 encoded reversed email as password', () => {
         userService.oauthLogin.mockReturnValue(of({ email: 'test@test.com' }))
         component.ngOnInit()

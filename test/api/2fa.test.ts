@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import config from 'config'
 import jwt from 'jsonwebtoken'
-import { generateSync } from 'otplib'
+import { generateSecret, generateSync } from 'otplib'
 import type { Express } from 'express'
 import * as security from '../../lib/insecurity'
 import { createTestApp } from './helpers/setup'
@@ -423,5 +423,53 @@ void describe('/rest/2fa/disable', () => {
       .send({ password })
 
     assert.equal(res.status, 401)
+  })
+})
+
+void describe('interim two-factor token', () => {
+  const email = 'interim-token@example.test'
+  const password = 'placeholder-password'
+  const totpSecret = generateSecret()
+
+  before(async () => {
+    await register(app, { email, password, totpSecret })
+  })
+
+  void it('is rejected by routes that require a signed-in user', async () => {
+    const loginRes = await request(app)
+      .post('/rest/user/login')
+      .set(jsonHeader)
+      .send({ email, password })
+    assert.equal(loginRes.body.status, 'totp_token_required')
+    const interimHeader = { Authorization: 'Bearer ' + loginRes.body.data.tmpToken, ...jsonHeader }
+
+    const responses = [
+      await request(app).get('/api/BasketItems').set(interimHeader),
+      await request(app).get('/api/Users').set(interimHeader),
+      await request(app).get('/rest/user/authentication-details').set(interimHeader),
+      await request(app).post('/api/Products').set(interimHeader).send({ name: 'Interim token product', description: 'Interim token product', price: 1 })
+    ]
+    for (const res of responses) {
+      assert.equal(res.status, 401)
+    }
+
+    const products = await request(app).get('/api/Products')
+    assert.ok(!products.body.data.some((product: { name: string }) => product.name === 'Interim token product'))
+  })
+
+  void it('is rejected when it is a 2FA setup token', async () => {
+    const setupToken = security.authorize({ secret: generateSecret(), type: 'totp_setup_secret' })
+
+    const res = await request(app).get('/api/Users').set({ Authorization: 'Bearer ' + setupToken, ...jsonHeader })
+
+    assert.equal(res.status, 401)
+  })
+
+  void it('still allows the session token issued after verification', async () => {
+    const { token } = await login(app, { email, password, totpSecret })
+
+    const res = await request(app).get('/api/BasketItems').set({ Authorization: 'Bearer ' + token, ...jsonHeader })
+
+    assert.equal(res.status, 200)
   })
 })

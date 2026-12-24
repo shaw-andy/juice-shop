@@ -38,6 +38,21 @@ describe('TwoFactorAuthServiceService', () => {
         httpMock.verify()
     })
 
+    it('removes the interim token it submitted once verification succeeds', () => {
+        const service = TestBed.inject(TwoFactorAuthService)
+        const httpMock = TestBed.inject(HttpTestingController)
+
+        localStorage.setItem('totp_tmp_token', 'interim-token')
+        service.verify('123456').subscribe()
+
+        const req = httpMock.expectOne('http://localhost:3000/rest/2fa/verify')
+        req.flush({ authentication: { token: 'finished-session', bid: 1, umail: 'interim@example.test' } })
+
+        expect(req.request.body).toEqual({ tmpToken: 'interim-token', totpToken: '123456' })
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
+        httpMock.verify()
+    })
+
     it('should retrieve 2FA status directly via the rest api', () => {
         const service = TestBed.inject(TwoFactorAuthService)
         const httpMock = TestBed.inject(HttpTestingController)
