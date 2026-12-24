@@ -63,7 +63,12 @@ export async function status (req: Request, res: Response) {
     }
     const { data: user } = data
 
-    if (user.totpSecret === '') {
+    const userModel = await UserModel.findByPk(user.id)
+    if (userModel == null) {
+      throw new Error('No such user found!')
+    }
+
+    if (userModel.totpSecret === '') {
       const secret = generateSecret()
 
       res.json({
@@ -104,11 +109,16 @@ export async function setup (req: Request, res: Response) {
 
     const { password, setupToken, initialToken } = req.body
 
-    if (user.password !== security.hash(password)) {
+    const userModel = await UserModel.findByPk(user.id)
+    if (userModel == null) {
+      throw new Error('No such user found!')
+    }
+
+    if (userModel.password !== security.hash(password)) {
       throw new Error('Password doesnt match stored password')
     }
 
-    if (user.totpSecret !== '') {
+    if (user.totpSecret !== '' || userModel.totpSecret !== '') {
       throw new Error('User has 2fa already setup')
     }
 
@@ -120,20 +130,29 @@ export async function setup (req: Request, res: Response) {
       throw new Error('Initial token doesnt match the secret from the setupToken')
     }
 
-    // Update db model and cached object
-    const userModel = await UserModel.findByPk(user.id)
-    if (userModel == null) {
-      throw new Error('No such user found!')
-    }
-
-    userModel.totpSecret = secret
-    await userModel.save()
-    security.authenticatedUsers.updateFrom(req, utils.queryResultToJson(userModel))
+    await changeTotpSecret(req, userModel, '', secret)
 
     res.status(200).send()
   } catch (error) {
     res.status(401).send()
   }
+}
+
+/**
+ * Replaces the TOTP secret only if it is still the one this session was issued with,
+ * then signs the user out of every other session
+ */
+async function changeTotpSecret (req: Request, userModel: UserModel, expectedSecret: string, newSecret: string) {
+  const [updatedRows] = await UserModel.update(
+    { totpSecret: newSecret },
+    { where: { id: userModel.id, totpSecret: expectedSecret } }
+  )
+  if (updatedRows !== 1) {
+    throw new Error('2FA status changed in the meantime')
+  }
+  await userModel.reload()
+  security.authenticatedUsers.updateFrom(req, utils.queryResultToJson(userModel))
+  security.authenticatedUsers.removeOthersFrom(req)
 }
 
 /**
@@ -149,19 +168,20 @@ export async function disable (req: Request, res: Response) {
 
     const { password } = req.body
 
-    if (user.password !== security.hash(password)) {
-      throw new Error('Password doesnt match stored password')
-    }
-
-    // Update db model and cached object
     const userModel = await UserModel.findByPk(user.id)
     if (userModel == null) {
       throw new Error('No such user found!')
     }
 
-    userModel.totpSecret = ''
-    await userModel.save()
-    security.authenticatedUsers.updateFrom(req, utils.queryResultToJson(userModel))
+    if (userModel.password !== security.hash(password)) {
+      throw new Error('Password doesnt match stored password')
+    }
+
+    if (user.totpSecret === '' || userModel.totpSecret !== user.totpSecret) {
+      throw new Error('Session was not signed in with the current 2FA secret')
+    }
+
+    await changeTotpSecret(req, userModel, user.totpSecret, '')
 
     res.status(200).send()
   } catch (error) {

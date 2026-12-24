@@ -425,3 +425,126 @@ void describe('/rest/2fa/disable', () => {
     assert.equal(res.status, 401)
   })
 })
+
+void describe('sessions issued before a 2fa status change', () => {
+  const password = '123456'
+
+  function authHeader (token: string) {
+    return {
+      Authorization: 'Bearer ' + token,
+      'content-type': 'application/json'
+    }
+  }
+
+  async function enableTwoFactor (token: string) {
+    const statusRes = await getStatus(token)
+    const secret: string = statusRes.body.secret
+    const setupRes = await request(app)
+      .post('/rest/2fa/setup')
+      .set(authHeader(token))
+      .send({ password, setupToken: statusRes.body.setupToken, initialToken: generateSync({ secret }) })
+    assert.equal(setupRes.status, 200)
+    return secret
+  }
+
+  async function loginStatus (email: string) {
+    const res = await request(app)
+      .post('/rest/user/login')
+      .set(jsonHeader)
+      .send({ email, password })
+    return res.body.status
+  }
+
+  async function registerWithTwoSessions (email: string, totpSecret?: string) {
+    await register(app, { email, password, totpSecret })
+    const { token: olderToken } = await login(app, { email, password, totpSecret })
+    await new Promise(resolve => setTimeout(resolve, 1100)) // tokens issued within the same second are identical
+    const { token: currentToken } = await login(app, { email, password, totpSecret })
+    return { olderToken, currentToken }
+  }
+
+  async function assertSessionRejected (token: string, email: string) {
+    assert.equal((await getStatus(token)).status, 401)
+    assert.equal((await request(app).get('/rest/wallet/balance').set(authHeader(token))).status, 401)
+    assert.notEqual((await request(app).get('/rest/order-history').set(authHeader(token))).status, 200)
+    const profileRes = await request(app).get('/profile').set('Cookie', `token=${token}`)
+    assert.equal(profileRes.text.includes(email), false)
+  }
+
+  void it('should revoke other sessions of the account when 2fa gets enabled', async () => {
+    const email = 'twofactor-sessions1@bar.com'
+    const { olderToken, currentToken } = await registerWithTwoSessions(email)
+
+    await enableTwoFactor(currentToken)
+
+    await assertSessionRejected(olderToken, email)
+    const ordersRes = await request(app).get('/rest/order-history').set(authHeader(currentToken))
+    assert.equal(ordersRes.status, 200)
+  })
+
+  void it('should not let an older session replace the authenticator', async () => {
+    const email = 'twofactor-sessions2@bar.com'
+    const { olderToken, currentToken } = await registerWithTwoSessions(email)
+    const enabledSecret = await enableTwoFactor(currentToken)
+
+    const otherSecret = 'KDR5FXSOLNV6A5UAQYCKROSJZF7SVML7'
+    const setupRes = await request(app)
+      .post('/rest/2fa/setup')
+      .set(authHeader(olderToken))
+      .send({
+        password,
+        setupToken: security.authorize({ secret: otherSecret, type: 'totp_setup_secret' }),
+        initialToken: generateSync({ secret: otherSecret })
+      })
+
+    assert.equal(setupRes.status, 401)
+    assert.equal(await loginStatus(email), 'totp_token_required')
+    assert.equal(typeof (await login(app, { email, password, totpSecret: enabledSecret })).token, 'string')
+  })
+
+  void it('should not let an older session disable 2fa', async () => {
+    const email = 'twofactor-sessions3@bar.com'
+    const { olderToken, currentToken } = await registerWithTwoSessions(email)
+    await enableTwoFactor(currentToken)
+
+    const disableRes = await request(app)
+      .post('/rest/2fa/disable')
+      .set(authHeader(olderToken))
+      .send({ password })
+
+    assert.equal(disableRes.status, 401)
+    assert.equal(await loginStatus(email), 'totp_token_required')
+  })
+
+  void it('should not restore an older session from its token signature after 2fa got enabled', async () => {
+    const email = 'twofactor-sessions4@bar.com'
+    const { olderToken, currentToken } = await registerWithTwoSessions(email)
+    delete security.authenticatedUsers.tokenMap[olderToken]
+
+    await enableTwoFactor(currentToken)
+
+    await assertSessionRejected(olderToken, email)
+    const disableRes = await request(app)
+      .post('/rest/2fa/disable')
+      .set(authHeader(olderToken))
+      .send({ password })
+    assert.equal(disableRes.status, 401)
+    assert.equal(await loginStatus(email), 'totp_token_required')
+  })
+
+  void it('should revoke other sessions of the account when 2fa gets disabled', async () => {
+    const email = 'twofactor-sessions5@bar.com'
+    const totpSecret = 'KDR5FXSOLNV6A5UAQYCKROSJZF7SVML7'
+    const { olderToken, currentToken } = await registerWithTwoSessions(email, totpSecret)
+
+    const disableRes = await request(app)
+      .post('/rest/2fa/disable')
+      .set(authHeader(currentToken))
+      .send({ password })
+    assert.equal(disableRes.status, 200)
+
+    await assertSessionRejected(olderToken, email)
+    delete security.authenticatedUsers.tokenMap[olderToken]
+    await assertSessionRejected(olderToken, email)
+  })
+})
