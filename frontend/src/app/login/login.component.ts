@@ -123,6 +123,7 @@ export class LoginComponent implements OnInit {
           return
         }
         localStorage.removeItem('token')
+        localStorage.removeItem('totp_tmp_token')
         this.cookieService.remove('token')
         sessionStorage.removeItem('bid')
         this.error = error
