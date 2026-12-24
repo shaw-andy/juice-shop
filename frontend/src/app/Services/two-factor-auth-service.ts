@@ -37,7 +37,10 @@ export class TwoFactorAuthService {
     return this.http.post<TwoFactorVerifyResponse>(`${environment.hostServer}/rest/2fa/verify`, {
       tmpToken: localStorage.getItem('totp_tmp_token'),
       totpToken
-    }).pipe(map((response: TwoFactorVerifyResponse) => response.authentication), catchError((error) => { throw error }))
+    }).pipe(map((response: TwoFactorVerifyResponse) => {
+      localStorage.removeItem('totp_tmp_token')
+      return response.authentication
+    }), catchError((error) => { throw error }))
   }
 
   status (): Observable<TwoFactorAuthStatusPayload> {

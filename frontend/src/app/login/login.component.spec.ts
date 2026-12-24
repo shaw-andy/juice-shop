@@ -168,6 +168,15 @@ describe('LoginComponent', () => {
         expect(sessionStorage.getItem('bid')).toBeNull()
     })
 
+    it('removes the interim two-factor token when a later password login fails', () => {
+        localStorage.setItem('totp_tmp_token', 'interim-token')
+        localStorage.setItem('token', 'session-token')
+        userService.login.mockReturnValue(throwError({ error: 'Error' }))
+        component.login()
+        expect(localStorage.getItem('token')).toBeNull()
+        expect(localStorage.getItem('totp_tmp_token')).toBeNull()
+    })
+
     it('returns error message from server to client on failed login attempt', () => {
         userService.login.mockReturnValue(throwError({ error: 'Error' }))
         component.login()
