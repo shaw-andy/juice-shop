@@ -13,6 +13,7 @@ import type { Product as ProductConfig } from '../../lib/config.schema'
 import { challenges } from '../../data/datacache'
 import * as security from '../../lib/insecurity'
 import * as utils from '../../lib/utils'
+import { MAX_PRODUCT_DESCRIPTION_LENGTH, MAX_PRODUCT_NAME_LENGTH } from '../../models/product'
 
 const tamperingProductId = config.get<ProductConfig[]>('products').findIndex((product) => !!product.urlForProductTamperingChallenge) + 1
 
@@ -52,6 +53,39 @@ void describe('/api/Products', () => {
         image: 'dirt_juice.jpg'
       })
     assert.equal(res.status, 401)
+  })
+
+  void it('POST new product with overlong name is rejected', async () => {
+    const res = await request(app)
+      .post('/api/Products')
+      .set(authHeader)
+      .send({
+        name: 'J'.repeat(MAX_PRODUCT_NAME_LENGTH + 1),
+        description: 'Too long to be listed.',
+        price: 1.23,
+        image: 'apple_juice.jpg'
+      })
+    assert.equal(res.status, 400)
+  })
+
+  void it('POST new product with overlong description is rejected', async () => {
+    const res = await request(app)
+      .post('/api/Products')
+      .set(authHeader)
+      .send({
+        name: 'Wordy Juice (1000ml)',
+        description: 'D'.repeat(MAX_PRODUCT_DESCRIPTION_LENGTH + 1),
+        price: 1.23,
+        image: 'apple_juice.jpg'
+      })
+    assert.equal(res.status, 400)
+  })
+
+  void it('GET all products caps the requested page size', async () => {
+    const res = await request(app)
+      .get('/api/Products?count=5')
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.length, 5)
   })
 
   if (utils.isChallengeEnabled(challenges.restfulXssChallenge)) {
@@ -106,6 +140,23 @@ void describe('/api/Products/:id', () => {
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
     assert.equal(res.body.data.description, '<a href="http://kimminich.de" target="_blank">More...</a>')
+  })
+
+  void it('PUT update existing product with overlong description is rejected', async () => {
+    const before = await request(app)
+      .get('/api/Products/1')
+
+    const res = await request(app)
+      .put('/api/Products/1')
+      .set(jsonHeader)
+      .send({
+        description: 'Z'.repeat(MAX_PRODUCT_DESCRIPTION_LENGTH + 1)
+      })
+    assert.equal(res.status, 400)
+
+    const after = await request(app)
+      .get('/api/Products/1')
+    assert.equal(after.body.data.description, before.body.data.description)
   })
 
   void it('DELETE existing product is forbidden via public API', async () => {

@@ -11,11 +11,13 @@ import config from 'config'
 import * as security from '../../lib/insecurity'
 import type { Product as ProductConfig } from '../../lib/config.schema'
 import { createTestApp } from './helpers/setup'
+import { MAX_PRODUCTS_PER_PAGE } from '../../models/product'
 
 const christmasProduct = config.get<ProductConfig[]>('products').filter(({ useForChristmasSpecialChallenge }) => useForChristmasSpecialChallenge)[0]
 const pastebinLeakProduct = config.get<ProductConfig[]>('products').filter(({ keywordsForPastebinDataLeakChallenge }) => keywordsForPastebinDataLeakChallenge)[0]
 
 let app: Express
+const authHeader = { Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' }
 
 before(async () => {
   const result = await createTestApp()
@@ -202,5 +204,22 @@ void describe('/rest/products/search', () => {
     assert.equal(searchRes.status, 200)
     assert.ok(searchRes.headers['content-type']?.includes('application/json'))
     assert.equal(searchRes.body.data.length, products.length)
+  })
+
+  void it('GET product search and product list return at most one page of a large catalog', async () => {
+    for (let i = 0; i <= MAX_PRODUCTS_PER_PAGE; i++) {
+      const res = await request(app)
+        .post('/api/Products')
+        .set(authHeader)
+        .send({ name: `Bulk Juice ${i}`, description: 'Bulk', price: 1, image: 'apple_juice.jpg' })
+      assert.equal(res.status, 201)
+    }
+
+    for (const url of ['/rest/products/search?q=', '/rest/products/search', '/api/Products', `/api/Products?count=${MAX_PRODUCTS_PER_PAGE * 10}`]) {
+      const res = await request(app)
+        .get(url)
+      assert.equal(res.status, 200)
+      assert.equal(res.body.data.length, MAX_PRODUCTS_PER_PAGE)
+    }
   })
 })
