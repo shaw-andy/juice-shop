@@ -10,6 +10,8 @@ import type { Express } from 'express'
 import config from 'config'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { photoListSignsIn, placeholderSecret, sharePhoto } from './helpers/photoWallPassword'
+import * as security from '../../lib/insecurity'
 
 let app: Express
 
@@ -100,6 +102,27 @@ void describe('/rest/user/change-password', () => {
       .set({ Authorization: 'Bearer ' + token })
 
     assert.equal(res.status, 200)
+  })
+
+  void it('changed password of an account with a photo is not recoverable from the public photo list', async () => {
+    const email = `changed-${placeholderSecret()}@example.test`
+    const current = placeholderSecret()
+    const updated = placeholderSecret()
+    const created = await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({ email, password: current })
+    assert.equal(created.status, 201)
+    await sharePhoto(app, email, current)
+
+    const { token } = await login(app, { email, password: current })
+    const change = await request(app)
+      .get('/rest/user/change-password')
+      .query({ current, new: updated, repeat: updated })
+      .set({ Authorization: 'Bearer ' + token })
+    assert.equal(change.status, 200)
+
+    assert.equal(await photoListSignsIn(app, email, updated), false)
   })
 })
 
@@ -258,5 +281,35 @@ void describe('/rest/user/reset-password', () => {
     assert.ok(res.headers['content-type']?.includes('text/html'))
     assert.ok(res.text.includes('<h1>' + config.get<string>('application.name') + ' (Express'))
     assert.ok(res.text.includes('Error: Blocked illegal activity'))
+  })
+
+  void it('reset password of an account with a photo is not recoverable from the public photo list', async () => {
+    const email = `reset-${placeholderSecret()}@example.test`
+    const current = placeholderSecret()
+    const updated = placeholderSecret()
+    const answer = placeholderSecret()
+    const created = await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({ email, password: current })
+    assert.equal(created.status, 201)
+    const answerRes = await request(app)
+      .post('/api/SecurityAnswers')
+      .set({ Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' })
+      .send({
+        UserId: created.body.id ?? created.body.data?.id,
+        SecurityQuestionId: 1,
+        answer
+      })
+    assert.equal(answerRes.status, 201)
+    await sharePhoto(app, email, current)
+
+    const reset = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({ email, answer, new: updated, repeat: updated })
+    assert.equal(reset.status, 200)
+
+    assert.equal(await photoListSignsIn(app, email, updated), false)
   })
 })

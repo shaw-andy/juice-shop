@@ -11,6 +11,7 @@ import config from 'config'
 import path from 'node:path'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { photoListSignsIn, placeholderSecret, seededPhotoAccountsThatSignIn, sharePhoto } from './helpers/photoWallPassword'
 
 let app: Express
 
@@ -100,6 +101,24 @@ void describe('/rest/memories', () => {
     assert.equal(res.status, 200)
     assert.equal(res.body.data.caption, 'Valid Image')
     assert.equal(res.body.data.UserId, 2)
+  })
+
+  void it('public photo list does not reveal a password that signs in for a customer who posted a photo', async () => {
+    const email = `customer-${placeholderSecret()}@example.test`
+    const password = placeholderSecret()
+    const created = await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({ email, password })
+    assert.equal(created.status, 201)
+    await sharePhoto(app, email, password)
+
+    assert.equal(await photoListSignsIn(app, email, password), false)
+  })
+
+  void it('public photo list does not reveal a password that signs in for seeded accounts on the wall', async () => {
+    const signedIn = await seededPhotoAccountsThatSignIn(app)
+    assert.deepEqual(signedIn, [])
   })
 
   void it('Should not crash the node-js server when sending invalid content like described in CVE-2022-24434', async () => {
