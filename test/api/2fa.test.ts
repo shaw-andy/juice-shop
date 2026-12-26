@@ -173,9 +173,58 @@ void describe('/rest/2fa/status', () => {
 
     assert.equal(res.status, 401)
   })
+
+  void it('GET should keep returning the same setup secret until 2fa is set up', async () => {
+    const email = 'statusrepeat@bar.com'
+    const password = '123456'
+    await register(app, { email, password })
+    const { token } = await login(app, { email, password })
+
+    const first = await getStatus(token)
+    const second = await getStatus(token)
+
+    assert.equal(first.status, 200)
+    assert.equal(second.status, 200)
+    assert.equal(second.body.secret, first.body.secret)
+    assert.equal(second.body.setupToken, first.body.setupToken)
+  })
+
+  void it('GET should limit how often one account can poll its status', async () => {
+    const email = 'statuspoll@bar.com'
+    const password = '123456'
+    await register(app, { email, password })
+    const { token } = await login(app, { email, password })
+
+    const responses = await Promise.all(Array.from({ length: 220 }, async () => await getStatus(token)))
+    const succeeded = responses.filter(res => res.status === 200)
+
+    assert.ok(succeeded.length <= 100, `${succeeded.length} status calls succeeded`)
+    assert.ok(responses.every(res => res.status === 200 || res.status === 429))
+    assert.equal(new Set(succeeded.map(res => res.body.secret)).size, 1)
+  })
 })
 
 void describe('/rest/2fa/setup', () => {
+  void it('POST should accept the setup token issued by the status endpoint', async () => {
+    const email = 'setupfromstatus@bar.com'
+    const password = '123456'
+    await register(app, { email, password })
+    const { token } = await login(app, { email, password })
+
+    const { body: { secret, setupToken } } = await getStatus(token)
+
+    const setupRes = await request(app)
+      .post('/rest/2fa/setup')
+      .set({
+        Authorization: 'Bearer ' + token,
+        'content-type': 'application/json'
+      })
+      .send({ password, setupToken, initialToken: generateSync({ secret }) })
+
+    assert.equal(setupRes.status, 200)
+    assert.equal((await getStatus(token)).body.setup, true)
+  })
+
   void it('POST should be able to setup 2fa for accounts without 2fa enabled', async () => {
     const email = 'fooooo1@bar.com'
     const password = '123456'
