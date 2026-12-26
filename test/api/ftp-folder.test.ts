@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, it, before } from 'node:test'
 import assert from 'node:assert/strict'
 import request from 'supertest'
@@ -18,6 +20,13 @@ before(async () => {
 
 function responseText (res: request.Response): string {
   return res.text ?? (Buffer.isBuffer(res.body) ? res.body.toString('utf-8') : '')
+}
+
+function responseBytes (res: request.Response): Buffer {
+  if (Buffer.isBuffer(res.body)) {
+    return res.body
+  }
+  return Buffer.from(responseText(res))
 }
 
 void describe('/ftp', () => {
@@ -211,4 +220,33 @@ void describe('/ftp', () => {
       .get('/ftp/quarantine/juicy_malware_windows_64.exe.url')
     assert.equal(res.status, 200)
   })
+
+  const blockedFtpFiles = [
+    'coupons_2013.md.bak',
+    'package.json.bak',
+    'suspicious_errors.yml',
+    'eastere.gg',
+    'encrypt.pyc'
+  ]
+  const allowedSuffixes = ['.md', '.pdf']
+
+  for (const name of blockedFtpFiles) {
+    for (const suffix of allowedSuffixes) {
+      void it('does not send ftp/' + name + ' when a percent-encoded null and ' + suffix + ' are appended', async () => {
+        const bare = await request(app).get('/ftp/' + name)
+        assert.equal(bare.status, 403)
+
+        const res = await request(app)
+          .get('/ftp/' + name + '%2500' + suffix)
+          .responseType('blob')
+          .buffer(true)
+
+        const served = responseBytes(res)
+        const onDisk = fs.readFileSync(path.resolve('ftp', name))
+        const disclosed = res.status < 400 && served.equals(onDisk)
+        assert.equal(disclosed, false)
+        assert.ok(res.status >= 400)
+      })
+    }
+  }
 })
