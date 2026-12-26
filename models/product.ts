@@ -17,6 +17,11 @@ import { type BasketItemModel } from './basketitem'
 import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 
+export const MAX_PRODUCT_NAME_LENGTH = 255
+export const MAX_PRODUCT_DESCRIPTION_LENGTH = 2000
+export const MAX_PRODUCT_IMAGE_LENGTH = 255
+export const MAX_PRODUCTS_PER_PAGE = 100
+
 class Product extends Model<
 InferAttributes<Product>,
 InferCreationAttributes<Product>
@@ -38,9 +43,17 @@ const ProductModelInit = (sequelize: Sequelize) => {
         primaryKey: true,
         autoIncrement: true
       },
-      name: DataTypes.STRING,
+      name: {
+        type: DataTypes.STRING,
+        validate: {
+          len: [0, MAX_PRODUCT_NAME_LENGTH]
+        }
+      },
       description: {
         type: DataTypes.STRING,
+        validate: {
+          len: [0, MAX_PRODUCT_DESCRIPTION_LENGTH]
+        },
         set (description: string) {
           if (utils.isChallengeEnabled(challenges.restfulXssChallenge)) {
             challengeUtils.solveIf(challenges.restfulXssChallenge, () => {
@@ -54,7 +67,12 @@ const ProductModelInit = (sequelize: Sequelize) => {
       },
       price: DataTypes.DECIMAL,
       deluxePrice: DataTypes.DECIMAL,
-      image: DataTypes.STRING
+      image: {
+        type: DataTypes.STRING,
+        validate: {
+          len: [0, MAX_PRODUCT_IMAGE_LENGTH]
+        }
+      }
     },
     {
       tableName: 'Products',

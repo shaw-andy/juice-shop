@@ -26,6 +26,8 @@ import { ProductComponent } from '../product/product.component'
 
 library.add(faEye, faCartPlus)
 
+const MAX_CATALOG_PRODUCTS = 100
+
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-search-result',
@@ -64,6 +66,7 @@ export class SearchResultComponent implements OnDestroy, AfterViewInit {
     const quantities = this.quantityService.getAll()
     forkJoin([quantities, products]).subscribe({
       next: ([quantities, products]) => {
+        products = products.slice(0, MAX_CATALOG_PRODUCTS)
         const dataTable: ProductTableEntry[] = []
         this.tableData = products
         this.trustProductDescription(products) // vuln-code-snippet neutral-line restfulXssChallenge
