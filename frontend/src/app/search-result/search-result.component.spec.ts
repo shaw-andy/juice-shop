@@ -169,6 +169,24 @@ describe('SearchResultComponent', () => {
         expect(sanitizer.bypassSecurityTrustHtml).toHaveBeenCalledWith('<script>alert("XSS")</script>')
     })
 
+    it('should hold at most 100 products and a bounded list of page size options', () => {
+        const products = Array.from({ length: 240 }, (_, index) => ({
+            id: index + 1,
+            name: `Juice ${index}`,
+            description: 'Fresh',
+            price: 1,
+            deluxePrice: 1,
+            image: 'juice.jpg'
+        }))
+        productService.search.mockReturnValue(of(products))
+        quantityService.getAll.mockReturnValue(of([]))
+        component.ngAfterViewInit()
+        fixture.detectChanges()
+        expect(component.tableData.length).toBe(100)
+        expect(component.dataSource.data.length).toBe(100)
+        expect(component.pageSizeOptions.length).toBe(Math.ceil(100 / component.currentPageSize))
+    })
+
     it('should hold no products when product search API call fails', () => {
         vi.spyOn(console, 'log').mockImplementation(() => {})
         productService.search.mockReturnValue(throwError(() => 'Error'))

@@ -37,7 +37,7 @@ import { UserModel } from './models/user'
 import { CardModel } from './models/card'
 import { HintModel } from './models/hint'
 import { WalletModel } from './models/wallet'
-import { ProductModel } from './models/product'
+import { ProductModel, MAX_PRODUCTS_PER_PAGE } from './models/product'
 import { RecycleModel } from './models/recycle'
 import { AddressModel } from './models/address'
 import { QuantityModel } from './models/quantity'
@@ -535,6 +535,15 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
       }) // vuln-code-snippet neutral-line registerAdminChallenge
     } // vuln-code-snippet neutral-line registerAdminChallenge
     // vuln-code-snippet end registerAdminChallenge
+
+    if (name === 'Product') {
+      resource.pagination = true
+      resource.list.fetch.before((req: Request, res: Response, context: { count?: number, continue: any }) => {
+        const requestedCount = Number(req.query.count)
+        context.count = requestedCount > 0 ? Math.min(requestedCount, MAX_PRODUCTS_PER_PAGE) : MAX_PRODUCTS_PER_PAGE
+        return context.continue
+      })
+    }
 
     // translate challenge descriptions on-the-fly
     if (name === 'Challenge') {

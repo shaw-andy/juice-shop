@@ -3,6 +3,7 @@ ngAfterViewInit () {
     const quantities = this.quantityService.getAll()
     forkJoin([quantities, products]).subscribe({
       next: ([quantities, products]) => {
+        products = products.slice(0, MAX_CATALOG_PRODUCTS)
         const dataTable: ProductTableEntry[] = []
         this.tableData = products
         this.encodeProductDescription(products)
