@@ -13,6 +13,29 @@ import { challenges } from '../data/datacache'
 import { generateSecret, verifySync } from 'otplib'
 import * as security from '../lib/insecurity'
 
+// Must stay shorter than the 6h lifetime of tokens signed by security.authorize
+const pendingSetupLifetimeMs = 60 * 60 * 1000
+const pendingSetups = new Map<number, { secret: string, setupToken: string, expiresAt: number }>()
+
+function pendingSetupFor (userId: number) {
+  const now = Date.now()
+  const pending = pendingSetups.get(userId)
+  if (pending && pending.expiresAt > now) {
+    return pending
+  }
+  for (const [id, entry] of pendingSetups) {
+    if (entry.expiresAt <= now) pendingSetups.delete(id)
+  }
+  const secret = generateSecret()
+  const created = {
+    secret,
+    setupToken: security.authorize({ secret, type: 'totp_setup_secret' }),
+    expiresAt: now + pendingSetupLifetimeMs
+  }
+  pendingSetups.set(userId, created)
+  return created
+}
+
 export async function verify (req: Request, res: Response) {
   const { tmpToken, totpToken } = req.body
 
@@ -64,16 +87,13 @@ export async function status (req: Request, res: Response) {
     const { data: user } = data
 
     if (user.totpSecret === '') {
-      const secret = generateSecret()
+      const { secret, setupToken } = pendingSetupFor(user.id)
 
       res.json({
         setup: false,
         secret,
         email: user.email,
-        setupToken: security.authorize({
-          secret,
-          type: 'totp_setup_secret'
-        })
+        setupToken
       })
     } else {
       res.json({
@@ -128,6 +148,7 @@ export async function setup (req: Request, res: Response) {
 
     userModel.totpSecret = secret
     await userModel.save()
+    pendingSetups.delete(userModel.id)
     security.authenticatedUsers.updateFrom(req, utils.queryResultToJson(userModel))
 
     res.status(200).send()
@@ -161,6 +182,7 @@ export async function disable (req: Request, res: Response) {
 
     userModel.totpSecret = ''
     await userModel.save()
+    pendingSetups.delete(userModel.id)
     security.authenticatedUsers.updateFrom(req, utils.queryResultToJson(userModel))
 
     res.status(200).send()
