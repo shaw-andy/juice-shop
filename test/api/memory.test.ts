@@ -26,6 +26,21 @@ void describe('/rest/memories', () => {
     assert.equal(res.status, 200)
   })
 
+  void it('GET memories includes the author name and omits account secrets', async () => {
+    const res = await request(app)
+      .get('/rest/memories')
+    assert.equal(res.status, 200)
+    const memoriesWithAuthor = res.body.data.filter((memory: { User?: Record<string, unknown> }) => memory.User != null)
+    assert.ok(memoriesWithAuthor.length > 0)
+    for (const memory of memoriesWithAuthor) {
+      assert.equal(typeof memory.User.username, 'string')
+      assert.equal(memory.User.password, undefined)
+      assert.equal(memory.User.totpSecret, undefined)
+      assert.equal(memory.User.deluxeToken, undefined)
+      assert.equal(memory.User.email, undefined)
+    }
+  })
+
   void it('GET memories via a valid authorization token', async () => {
     const { token } = await login(app, {
       email: 'jim@' + config.get<string>('application.domain'),
