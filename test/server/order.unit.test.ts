@@ -5,6 +5,7 @@
 
 import { describe, it, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { placeOrder } from '../../routes/order'
 import { BasketModel } from '../../models/basket'
 import { BasketItemModel } from '../../models/basketitem'
@@ -281,5 +282,52 @@ void describe('order', () => {
     const err = await p as Error
 
     assert.match(err.message, /Insufficient wallet balance/)
+  })
+
+  void it('drops the partial order file when wallet checkout is rejected', async () => {
+    const basket = {
+      id: 1,
+      Products: [{
+        BasketItem: { ProductId: 1, quantity: 1 },
+        price: 100,
+        deluxePrice: 100,
+        name: 'Expensive Product',
+        id: 1
+      }],
+      update: mock.fn()
+    }
+    mock.method(BasketModel, 'findOne', async () => basket)
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
+    mock.method(QuantityModel, 'findOne', async () => ({ quantity: 10 }))
+    mock.method(QuantityModel, 'update', async () => [1])
+    mock.method(BasketItemModel, 'destroy', async () => {})
+    req.body.UserId = 1
+    req.body.orderDetails = { paymentId: 'wallet' }
+    mock.method(WalletModel, 'findOne', async () => ({ balance: 0 }))
+
+    const opened: fs.WriteStream[] = []
+    const paths: string[] = []
+    const originalCreateWriteStream = fs.createWriteStream
+    mock.method(fs, 'createWriteStream', (filePath: fs.PathLike, options?: BufferEncoding | any) => {
+      const stream = originalCreateWriteStream.call(fs, filePath, options)
+      opened.push(stream)
+      paths.push(String(filePath))
+      return stream
+    })
+
+    const p = new Promise((resolve) => {
+      next = (err: any) => { resolve(err) }
+    })
+
+    placeOrder()(req, res, next)
+    const err = await p as Error
+
+    assert.match(err.message, /Insufficient wallet balance/)
+    assert.equal(opened.length, 1)
+    assert.equal(opened[0].destroyed, true)
+    assert.equal(basket.update.mock.calls.length, 0)
+    assert.equal(res.json.mock.calls.length, 0)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(fs.existsSync(paths[0]), false)
   })
 })
