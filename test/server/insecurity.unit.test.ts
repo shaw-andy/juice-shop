@@ -109,6 +109,17 @@ void describe('insecurity', () => {
       assert.equal(security.authenticatedUsers.from({ headers: {} } as unknown as Request), undefined)
       assert.equal(security.authenticatedUsers.from({} as unknown as Request), undefined)
     })
+
+    for (const token of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', '"__proto__"']) {
+      void it(`returns undefined for built-in object property name ${token} as token`, () => {
+        assert.equal(security.authenticatedUsers.get(token), undefined)
+        assert.equal(security.authenticatedUsers.from({ headers: { authorization: `Bearer ${token}` } } as unknown as Request), undefined)
+      })
+    }
+
+    void it('returns undefined for built-in object property name as user id', () => {
+      assert.equal(security.authenticatedUsers.tokenOf({ id: 'constructor' } as unknown as UserModel), undefined)
+    })
   })
 
   void describe('sanitizeHtml', () => {
